@@ -1,0 +1,6 @@
+{
+  "name": "021dowanloder",
+  "description": "دانلودر و استخراج‌کننده هوشمند ویدیو با طراحی Soft Glass، فیلتر فیلم اصلی، تب‌ها و بوکمارک",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

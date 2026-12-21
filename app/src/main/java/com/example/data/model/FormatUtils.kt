@@ -1,0 +1,171 @@
+package com.example.data.model
+
+import android.net.Uri
+import android.webkit.URLUtil
+import java.util.Locale
+import kotlin.math.roundToLong
+
+object FormatUtils {
+
+    /**
+     * Standard reference H.264 video+audio bitrates (Mbps) used for variable quality size estimates.
+     */
+    private val referencePresets = listOf(
+        Triple("4K 2160p", "3840×2160", 18.0 to 2160),
+        Triple("2K 1440p", "2560×1440", 9.5 to 1440),
+        Triple("Full HD 1080p", "1920×1080", 4.8 to 1080),
+        Triple("HD 720p", "1280×720", 2.6 to 720),
+        Triple("SD 480p", "854×480", 1.3 to 480),
+        Triple("Low 360p", "640×360", 0.75 to 360),
+        Triple("Data Saver 240p", "426×240", 0.42 to 240)
+    )
+
+    fun estimateSizesForDuration(
+        durationSeconds: Long,
+        codec: VideoCodec = VideoCodec.H264,
+        customMultiplier: Double = 1.0
+    ): List<QualitySizeEstimate> {
+        val safeDuration = durationSeconds.coerceAtLeast(1L)
+        return referencePresets.map { (label, resolution, bitrateAndHeight) ->
+            val (baseMbps, height) = bitrateAndHeight
+            val effectiveMbps = (baseMbps * codec.bitrateMultiplier * customMultiplier)
+                .coerceAtLeast(0.15)
+            val bytes = ((effectiveMbps * 1_000_000.0 / 8.0) * safeDuration).roundToLong()
+            val badge = when {
+                height >= 2160 -> "UHD"
+                height >= 1440 -> "QHD"
+                height >= 1080 -> "FHD"
+                height >= 720 -> "HD"
+                height >= 480 -> "SD"
+                else -> "اقتصادی"
+            }
+            QualitySizeEstimate(
+                label = label,
+                resolution = resolution,
+                height = height,
+                bitrateMbps = effectiveMbps,
+                estimatedBytes = bytes,
+                badge = badge
+            )
+        }
+    }
+
+    fun estimateBytesFromBitrate(bitrateBps: Long, durationSeconds: Long?): Long? {
+        if (bitrateBps <= 0L || durationSeconds == null || durationSeconds <= 0L) return null
+        return ((bitrateBps / 8.0) * durationSeconds).roundToLong()
+    }
+
+    fun formatBytes(bytes: Long?, approximate: Boolean = false): String {
+        if (bytes == null || bytes <= 0L) return "نامشخص"
+        val prefix = if (approximate) "~ " else ""
+        val kb = 1024.0
+        val mb = kb * 1024.0
+        val gb = mb * 1024.0
+        return when {
+            bytes >= gb -> prefix + String.format(Locale.US, "%.2f GB", bytes / gb)
+            bytes >= mb -> prefix + String.format(Locale.US, "%.1f MB", bytes / mb)
+            bytes >= kb -> prefix + String.format(Locale.US, "%.0f KB", bytes / kb)
+            else -> "$prefix$bytes B"
+        }
+    }
+
+    fun formatBitrate(bps: Long): String {
+        if (bps <= 0L) return ""
+        val mbps = bps / 1_000_000.0
+        return if (mbps >= 1.0) {
+            String.format(Locale.US, "%.1f Mbps", mbps)
+        } else {
+            String.format(Locale.US, "%.0f Kbps", bps / 1_000.0)
+        }
+    }
+
+    fun formatDuration(seconds: Long?): String {
+        if (seconds == null || seconds <= 0L) return "نامشخص"
+        val h = seconds / 3600
+        val m = (seconds % 3600) / 60
+        val s = seconds % 60
+        return if (h > 0) {
+            String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+        } else {
+            String.format(Locale.US, "%02d:%02d", m, s)
+        }
+    }
+
+    fun extractHost(url: String): String {
+        return try {
+            Uri.parse(url).host?.removePrefix("www.") ?: "website"
+        } catch (_: Exception) {
+            "website"
+        }
+    }
+
+    fun normalizeUserUrl(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        val candidate = when {
+            trimmed.startsWith("http://", ignoreCase = true) ||
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+            trimmed.contains(".") && !trimmed.contains(" ") -> "https://$trimmed"
+            else -> return null
+        }
+        return if (URLUtil.isHttpUrl(candidate) || URLUtil.isHttpsUrl(candidate)) candidate else null
+    }
+
+    /** Returns a normalized URL or a safe search URL when the user enters keywords. */
+    fun normalizeUrlOrSearch(rawInput: String): String? {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return null
+        normalizeUserUrl(trimmed)?.let { return it }
+        return "https://www.google.com/search?q=${Uri.encode(trimmed)}"
+    }
+
+    fun sanitizeFileName(rawTitle: String, qualityLabel: String, extension: String): String {
+        val cleanExt = extension.lowercase(Locale.US).trimStart('.').ifBlank { "mp4" }
+        val cleanTitle = rawTitle
+            .replace(Regex("[\\\\/:*?\"<>|\\r\\n]+"), "_")
+            .replace(Regex("\\s+"), "_")
+            .trim('_')
+            .take(55)
+            .ifBlank { "glassvideo_${System.currentTimeMillis()}" }
+        val cleanQuality = qualityLabel
+            .replace(Regex("[^a-zA-Z0-9]+"), "")
+            .ifBlank { "video" }
+        return "${cleanTitle}_${cleanQuality}.${cleanExt}"
+    }
+
+    fun guessQualityLabelFromUrl(url: String): Pair<String, Int> {
+        val lower = url.lowercase(Locale.US)
+        return when {
+            lower.contains("2160") || lower.contains("4k") || lower.contains("uhd") -> "2160p (4K)" to 2160
+            lower.contains("1440") || lower.contains("2k") || lower.contains("qhd") -> "1440p (2K)" to 1440
+            lower.contains("1080") || lower.contains("fhd") -> "1080p (Full HD)" to 1080
+            lower.contains("720") -> "720p (HD)" to 720
+            lower.contains("480") -> "480p (SD)" to 480
+            lower.contains("360") -> "360p" to 360
+            lower.contains("240") -> "240p" to 240
+            lower.contains("144") -> "144p" to 144
+            else -> "اصل (Auto)" to 0
+        }
+    }
+
+    fun referenceBitrateForHeight(height: Int): Long {
+        return when {
+            height >= 2160 -> 18_000_000L
+            height >= 1440 -> 9_500_000L
+            height >= 1080 -> 4_800_000L
+            height >= 720 -> 2_600_000L
+            height >= 480 -> 1_300_000L
+            height >= 360 -> 750_000L
+            else -> 1_800_000L
+        }
+    }
+
+    fun displayFolderPath(settings: GlassSettings): String {
+        val folder = settings.subfolderName.trim().ifBlank { "021dowanloder" }
+        return when (settings.saveLocationMode) {
+            SaveLocationMode.DOWNLOADS -> "Downloads/$folder"
+            SaveLocationMode.MOVIES -> "Movies/$folder"
+            SaveLocationMode.CUSTOM_SAF -> settings.customFolderName?.let { "$it ($folder)" } ?: "Downloads/$folder"
+        }
+    }
+}

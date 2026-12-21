@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">021dowanloder</string>
+
+    <!-- Navigation -->
+    <string name="nav_browser">مرورگر</string>
+    <string name="nav_links">لینک‌ها</string>
+    <string name="nav_downloads">دانلودها</string>
+    <string name="nav_settings">تنظیمات</string>
+
+    <!-- Browser & Extractor -->
+    <string name="url_hint">آدرس سایت یا لینک مستقیم ویدیو را وارد کنید…</string>
+    <string name="extract_button">استخراج</string>
+    <string name="scan_page">اسکن صفحه</string>
+    <string name="paste_link">چسباندن</string>
+    <string name="clear_url">پاک کردن</string>
+    <string name="go_back">قبلی</string>
+    <string name="go_forward">بعدی</string>
+    <string name="reload_page">بارگذاری مجدد</string>
+    <string name="desktop_mode">نمای دسکتاپ</string>
+    <string name="detected_videos_badge">%1$d ویدیو شناسایی شد</string>
+    <string name="scanning_page">در حال بررسی ویدیوها و کیفیت‌ها…</string>
+    <string name="hero_title">استخراج هوشمند ویدیو</string>
+    <string name="hero_subtitle">سایت را باز کنید یا لینک مستقیم بگذارید تا تمام کیفیت‌ها و حجم تقریبی استخراج شود.</string>
+    <string name="quick_input_label">شروع سریع با لینک</string>
+    <string name="tip_drm">توجه: ویدیوهای دارای قفل DRM قابل استخراج نیستند؛ سایر استریم‌های مستقیم و HLS پشتیبانی می‌شوند.</string>
+    <string name="clipboard_detected_title">لینک در کلیپ‌بورد شناسایی شد</string>
+    <string name="clipboard_detected_action">استخراج</string>
+    <string name="dismiss">بستن</string>
+    <string name="ssl_secure">اتصال امن HTTPS</string>
+    <string name="ssl_insecure">اتصال ناامن HTTP</string>
+
+    <!-- Links & Quality Sheet -->
+    <string name="links_title">ویدیوهای شناسایی‌شده</string>
+    <string name="links_empty_title">هنوز ویدیویی شناسایی نشده</string>
+    <string name="links_empty_subtitle">در تب مرورگر وارد سایتی شوید و ویدیو را پخش کنید، یا لینک مستقیم MP4 / M3U8 را در کادر بالا بچسبانید.</string>
+    <string name="open_browser_cta">باز کردن مرورگر</string>
+    <string name="all_qualities">تمام حالت‌های کیفی</string>
+    <string name="estimated_size_label">حجم تقریبی</string>
+    <string name="exact_size_label">حجم فایل</string>
+    <string name="size_calculator_title">محاسبه‌گر حجم با کیفیت متغیر</string>
+    <string name="duration_label">مدت ویدیو: %1$d دقیقه</string>
+    <string name="codec_label">کدک فشرده‌سازی</string>
+    <string name="codec_h264">H.264 (استاندارد)</string>
+    <string name="codec_h265">H.265 / HEVC (کم‌حجم)</string>
+    <string name="bitrate_custom_label">بیت‌ریت متغیر: %1$.1f Mbps</string>
+    <string name="download_cta">دانلود</string>
+    <string name="copy_link">کپی لینک</string>
+    <string name="share_link">اشتراک</string>
+    <string name="preview_video">پخش</string>
+    <string name="link_copied">لینک دانلود در کلیپ‌بورد کپی شد</string>
+    <string name="source_real">استریم مستقیم استخراج‌شده</string>
+    <string name="source_hls">لیست پخش HLS</string>
+    <string name="source_estimated">برآورد بر اساس بیت‌ریت استاندارد</string>
+    <string name="unknown_duration">نامشخص</string>
+    <string name="clear_detected">پاک‌سازی لیست</string>
+
+    <!-- Downloads -->
+    <string name="downloads_title">مدیریت دانلودها</string>
+    <string name="downloads_empty_title">دانلودی ثبت نشده است</string>
+    <string name="downloads_empty_subtitle">ویدیوی مورد نظر خود را با کیفیت دلخواه از تب لینک‌ها دانلود کنید تا وضعیت آن اینجا نمایش داده شود.</string>
+    <string name="filter_all">همه</string>
+    <string name="filter_active">در حال دانلود</string>
+    <string name="filter_completed">تکمیل‌شده</string>
+    <string name="filter_failed">ناموفق</string>
+    <string name="status_pending">در صف انتظار</string>
+    <string name="status_downloading">در حال دانلود…</string>
+    <string name="status_completed">تکمیل شده</string>
+    <string name="status_failed">ناموفق</string>
+    <string name="status_cancelled">لغو شده</string>
+    <string name="cancel_download">لغو</string>
+    <string name="retry_download">تلاش مجدد</string>
+    <string name="delete_record">حذف</string>
+    <string name="open_file">پخش فایل</string>
+    <string name="download_started">دانلود آغاز شد</string>
+    <string name="download_wifi_required">دانلود فقط روی وای‌فای فعال است؛ لطفاً به وای‌فای متصل شوید.</string>
+    <string name="storage_used">فضای مصرف‌شده: %1$s</string>
+    <string name="file_open_error">برنامه‌ای برای پخش این فایل پیدا نشد</string>
+
+    <!-- Liquid Glass Settings -->
+    <string name="settings_title">تنظیمات لیکوئید گلس</string>
+    <string name="settings_preview_title">پیش‌نمایش زنده محیط شیشه مایع</string>
+    <string name="settings_preview_subtitle">رنگ، شفافیت و نور محیط را به سلیقه خود تنظیم کنید.</string>
+    <string name="section_appearance">ظاهر و رنگ محیط</string>
+    <string name="theme_mode_label">حالت شیشه</string>
+    <string name="theme_dark">شیشه تیره (Obsidian)</string>
+    <string name="theme_light">شیشه روشن (Frost)</string>
+    <string name="theme_color_presets">پالت رنگی محیط</string>
+    <string name="custom_hue_label">تنظیم دقیق رنگ اصلی</string>
+    <string name="glass_opacity_label">شفافیت شیشه: %1$d٪</string>
+    <string name="glass_blur_label">شدت نور و بازتاب: %1$d٪</string>
+    <string name="section_storage">محیط ذخیره‌سازی ویدیو</string>
+    <string name="save_location_mode">مسیر پیش‌فرض ذخیره</string>
+    <string name="location_downloads">پوشه Downloads</string>
+    <string name="location_movies">پوشه Movies</string>
+    <string name="location_custom">پوشه سفارشی</string>
+    <string name="pick_custom_folder">انتخاب پوشه از حافظه</string>
+    <string name="reset_folder">بازگشت به پیش‌فرض</string>
+    <string name="subfolder_name_label">نام زیرپوشه ذخیره</string>
+    <string name="current_path_label">مسیر فعال:</string>
+    <string name="section_download_behavior">تنظیمات هوشمند دانلود</string>
+    <string name="wifi_only_label">دانلود فقط از طریق وای‌فای</string>
+    <string name="wifi_only_desc">جلوگیری از مصرف اینترنت همراه</string>
+    <string name="clipboard_detect_label">تشخیص خودکار لینک کلیپ‌بورد</string>
+    <string name="clipboard_detect_desc">نمایش پیشنهاد استخراج هنگام ورود به اپ</string>
+    <string name="notifications_label">اعلان وضعیت دانلود</string>
+    <string name="notifications_desc">نمایش نوار پیشرفت و پایان دانلود</string>
+    <string name="default_codec_label">کدک پیش‌فرض تخمین حجم</string>
+    <string name="section_maintenance">مدیریت حافظه</string>
+    <string name="clear_cache_label">پاک‌سازی کش مرورگر</string>
+    <string name="clear_history_label">پاک‌سازی تاریخچه دانلود</string>
+    <string name="cache_cleared">کش مرورگر پاک شد</string>
+    <string name="history_cleared">تاریخچه دانلود پاک شد</string>
+    <string name="folder_selected">پوشه ذخیره با موفقیت ثبت شد</string>
+    <string name="error_invalid_url">لطفاً یک آدرس اینترنتی معتبر وارد کنید</string>
+    <string name="error_network">خطا در ارتباط با سایت. آدرس یا اینترنت را بررسی کنید.</string>
+    <string name="error_no_video">ویدیویی در این آدرس پیدا نشد. صفحه را در مرورگر باز کرده و ویدیو را پخش کنید.</string>
+</resources>
