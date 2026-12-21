@@ -91,8 +91,10 @@ data class GlassSettings(
     val hasSelectedLanguage: Boolean = false,
     val adBlockerEnabled: Boolean = true,
     val turboDownloadEnabled: Boolean = true,
-    val updateFeedUrl: String = ""
+    val updateFeedUrl: String = DEFAULT_UPDATE_FEED_URL
 )
+
+const val DEFAULT_UPDATE_FEED_URL = "https://github.com/rexwoen01/idowanloder/releases"
 
 /**
  * Computed row for the variable-quality size estimator table.

@@ -56,7 +56,12 @@ class AppUpdateChecker(private val httpClient: OkHttpClient) {
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    return@withContext UpdateCheckResult.Error("HTTP ${response.code}")
+                    val errMsg = if (response.code == 404 && targetUrl.contains("api.github.com/repos/")) {
+                        "هنوز هیچ Release منتشر نشده است (404)"
+                    } else {
+                        "HTTP ${response.code}"
+                    }
+                    return@withContext UpdateCheckResult.Error(errMsg)
                 }
                 val body = readBoundedBody(response, maxBytes = 512 * 1024)
                     ?: return@withContext UpdateCheckResult.Error("Empty response")

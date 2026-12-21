@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppLanguage
+import com.example.data.model.DEFAULT_UPDATE_FEED_URL
 import com.example.data.model.GlassSettings
 import com.example.data.model.SaveLocationMode
 import com.example.data.model.VideoCodec
@@ -71,7 +72,7 @@ class SettingsDataStore(private val context: Context) {
             hasSelectedLanguage = prefs[Keys.HAS_SELECTED_LANGUAGE] ?: false,
             adBlockerEnabled = prefs[Keys.AD_BLOCKER_ENABLED] ?: true,
             turboDownloadEnabled = prefs[Keys.TURBO_DOWNLOAD_ENABLED] ?: true,
-            updateFeedUrl = prefs[Keys.UPDATE_FEED_URL] ?: ""
+            updateFeedUrl = prefs[Keys.UPDATE_FEED_URL]?.takeIf { it.isNotBlank() } ?: DEFAULT_UPDATE_FEED_URL
         )
     }
 
