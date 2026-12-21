@@ -241,7 +241,7 @@ fun LiquidGlassSettingsScreen(
                                         color = style.textPrimary
                                     )
                                     Text(
-                                        text = "${style.palette.nameFa} • ${if (settings.isDarkMode) strings.darkModeLabel else strings.lightModeLabel}",
+                                        text = "${strings.paletteName(style.palette.id)} • ${if (settings.isDarkMode) strings.darkModeLabel else strings.lightModeLabel}",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = style.textSecondary
                                     )
@@ -370,14 +370,14 @@ fun LiquidGlassSettingsScreen(
                                         if (isSelected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "پالت انتخاب‌شده",
+                                                contentDescription = strings.selectedPaletteDesc,
                                                 tint = Color.White,
                                                 modifier = Modifier.size(22.dp)
                                             )
                                         }
                                     }
                                     Text(
-                                        text = palette.nameFa,
+                                        text = strings.paletteName(palette.id),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (isSelected) style.palette.primary else style.textSecondary,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
@@ -393,7 +393,7 @@ fun LiquidGlassSettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "تنظیم دقیق رنگ محیط (سفارشی)",
+                                    text = strings.customHueLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = style.textSecondary
                                 )
@@ -444,12 +444,12 @@ fun LiquidGlassSettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "شفافیت شیشه (Glass Opacity)",
+                                    text = strings.glassOpacityLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = style.textSecondary
                                 )
                                 Text(
-                                    text = "${((settings.glassOpacity - 0.08f) / (0.45f - 0.08f) * 100).toInt()}٪",
+                                    text = "${((settings.glassOpacity - 0.08f) / (0.45f - 0.08f) * 100).toInt()}%",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = style.palette.primary
                                 )
@@ -474,12 +474,12 @@ fun LiquidGlassSettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "شدت نور و بازتاب شیشه",
+                                    text = strings.glowIntensityLabel,
                                     style = MaterialTheme.typography.bodySmall,
                                     color = style.textSecondary
                                 )
                                 Text(
-                                    text = "${(settings.glowIntensity * 100).toInt()}٪",
+                                    text = "${(settings.glowIntensity * 100).toInt()}%",
                                     style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = style.palette.secondary
                                 )
@@ -836,10 +836,15 @@ fun LiquidGlassSettingsScreen(
                             }
 
                             is UpdateCheckResult.Error -> {
+                                val displayError = if (res.message == "NO_RELEASE_404") {
+                                    strings.updateNoReleaseMsg
+                                } else {
+                                    "${strings.updateErrorPrefix}: ${res.message}"
+                                }
                                 UpdateStatusBanner(
                                     icon = Icons.Rounded.ErrorOutline,
                                     accent = StatusError,
-                                    text = "${strings.updateErrorPrefix}: ${res.message}"
+                                    text = displayError
                                 )
                             }
 

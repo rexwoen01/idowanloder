@@ -107,7 +107,7 @@ fun LanguageOnboardingScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "021dowanloder",
+                            text = "idowanloder",
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.ExtraBold

@@ -63,7 +63,7 @@ class SettingsDataStore(private val context: Context) {
             saveLocationMode = mode,
             customFolderUri = prefs[Keys.CUSTOM_FOLDER_URI],
             customFolderName = prefs[Keys.CUSTOM_FOLDER_NAME],
-            subfolderName = prefs[Keys.SUBFOLDER_NAME] ?: "021dowanloder",
+            subfolderName = prefs[Keys.SUBFOLDER_NAME] ?: "idowanloder",
             wifiOnly = prefs[Keys.WIFI_ONLY] ?: false,
             autoDetectClipboard = prefs[Keys.AUTO_DETECT_CLIPBOARD] ?: true,
             enableNotifications = prefs[Keys.ENABLE_NOTIFICATIONS] ?: true,
@@ -121,7 +121,7 @@ class SettingsDataStore(private val context: Context) {
     }
 
     suspend fun updateSubfolderName(name: String) {
-        val clean = name.replace(Regex("[\\\\/:*?\"<>|]+"), "").trim().ifBlank { "021dowanloder" }
+        val clean = name.replace(Regex("[\\\\/:*?\"<>|]+"), "").trim().ifBlank { "idowanloder" }
         context.glassSettingsDataStore.edit { it[Keys.SUBFOLDER_NAME] = clean }
     }
 

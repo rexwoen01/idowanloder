@@ -51,13 +51,13 @@ class AppUpdateChecker(private val httpClient: OkHttpClient) {
             val request = Request.Builder()
                 .url(targetUrl)
                 .header("Accept", "application/vnd.github+json, application/json")
-                .header("User-Agent", "021dowanloder/$currentVersionName")
+                .header("User-Agent", "idowanloder/$currentVersionName")
                 .build()
 
             httpClient.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
                     val errMsg = if (response.code == 404 && targetUrl.contains("api.github.com/repos/")) {
-                        "هنوز هیچ Release منتشر نشده است (404)"
+                        "NO_RELEASE_404"
                     } else {
                         "HTTP ${response.code}"
                     }

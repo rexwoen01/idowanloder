@@ -145,6 +145,7 @@ class VideoDownloadEngine(
     fun retryDownload(entity: DownloadEntity, settings: GlassSettings) {
         pauseRequested.remove(entity.id)
         cancelRequested.remove(entity.id)
+        cleanupTempFiles(entity.id)
         scope.launch {
             repository.updateProgress(
                 id = entity.id,
@@ -153,6 +154,8 @@ class VideoDownloadEngine(
                 totalBytes = entity.totalBytes,
                 speedBytesPerSec = 0L,
                 hlsSegmentIndex = 0,
+                localUri = null,
+                localFilePath = null,
                 errorMessage = null
             )
             startOrResumeJob(entity.id, settings)
@@ -163,9 +166,16 @@ class VideoDownloadEngine(
         cancelRequested.add(entity.id)
         pauseRequested.remove(entity.id)
         activeJobs.remove(entity.id)?.cancel()
+        cleanupTempFiles(entity.id)
         scope.launch {
             repository.updateStatus(entity.id, DownloadStatus.CANCELLED)
         }
+    }
+
+    fun cleanupTempFiles(entityId: Long) {
+        runCatching { File(context.cacheDir, "direct_tmp_$entityId.part").delete() }
+        runCatching { File(context.cacheDir, "direct_chunks_$entityId").deleteRecursively() }
+        runCatching { File(context.cacheDir, "hls_tmp_$entityId").deleteRecursively() }
     }
 
     private fun startOrResumeJob(entityId: Long, settings: GlassSettings) {
@@ -206,9 +216,8 @@ class VideoDownloadEngine(
         entity: DownloadEntity,
         settings: GlassSettings
     ) {
-        val existingBytes = entity.downloadedBytes.coerceAtLeast(0L)
-        val existingUri = entity.localUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        val existingFilePath = entity.localFilePath
+        val tempFile = File(context.cacheDir, "direct_tmp_${entity.id}.part")
+        val existingBytes = if (tempFile.exists() && tempFile.length() > 0L) tempFile.length() else 0L
 
         // Fast path: 8-connection parallel HTTP Range download on fresh downloads when turbo is enabled
         if (settings.turboDownloadEnabled && existingBytes == 0L) {
@@ -224,8 +233,9 @@ class VideoDownloadEngine(
             }
         }
 
-        // Standard / Resume single-stream fast download with 64 KB buffer
-        val extraHeaders = if (existingBytes > 0L && (existingUri != null || existingFilePath != null)) {
+        // Standard / Resume single-stream fast download strictly into internal temp .part file.
+        // The final file in Downloads/Movies/SAF is NEVER created until download reaches 100%.
+        val extraHeaders = if (existingBytes > 0L) {
             mapOf("Range" to "bytes=$existingBytes-")
         } else emptyMap()
 
@@ -242,12 +252,10 @@ class VideoDownloadEngine(
                 body.contentLength().takeIf { it > 0L } ?: entity.totalBytes
             }
 
-            val target = if (isPartialResume && (existingUri != null || existingFilePath != null)) {
-                openExistingForAppend(existingUri, existingFilePath)
-                    ?: createTargetOutput(entity.fileName, entity.format, settings)
-            } else {
-                createTargetOutput(entity.fileName, entity.format, settings)
+            if (!isPartialResume && tempFile.exists()) {
+                tempFile.delete()
             }
+            tempFile.parentFile?.mkdirs()
 
             var downloaded = if (isPartialResume) existingBytes else 0L
             var lastBytes = downloaded
@@ -258,29 +266,32 @@ class VideoDownloadEngine(
                 id = entity.id,
                 status = DownloadStatus.DOWNLOADING,
                 downloadedBytes = downloaded,
-                totalBytes = totalBytes,
+                totalBytes = maxOf(totalBytes, downloaded),
                 speedBytesPerSec = 0L,
-                localUri = target.uri.toString(),
-                localFilePath = target.filePath
+                localUri = null,
+                localFilePath = null
             )
 
-            BufferedOutputStream(target.outputStream, IO_BUFFER_SIZE).use { os ->
+            BufferedOutputStream(FileOutputStream(tempFile, isPartialResume), IO_BUFFER_SIZE).use { os ->
                 val buffer = ByteArray(IO_BUFFER_SIZE)
                 body.byteStream().use { input ->
                     while (true) {
                         if (!scope.isActive || pauseRequested.contains(entity.id) || cancelRequested.contains(entity.id)) {
                             os.flush()
+                            val cancelled = cancelRequested.remove(entity.id)
+                            pauseRequested.remove(entity.id)
+                            if (cancelled) {
+                                tempFile.delete()
+                            }
                             repository.updateProgress(
                                 id = entity.id,
-                                status = if (cancelRequested.contains(entity.id)) DownloadStatus.CANCELLED else DownloadStatus.PAUSED,
-                                downloadedBytes = downloaded,
-                                totalBytes = totalBytes,
+                                status = if (cancelled) DownloadStatus.CANCELLED else DownloadStatus.PAUSED,
+                                downloadedBytes = if (cancelled) 0L else downloaded,
+                                totalBytes = maxOf(totalBytes, downloaded),
                                 speedBytesPerSec = 0L,
-                                localUri = target.uri.toString(),
-                                localFilePath = target.filePath
+                                localUri = null,
+                                localFilePath = null
                             )
-                            pauseRequested.remove(entity.id)
-                            cancelRequested.remove(entity.id)
                             return
                         }
                         val read = input.read(buffer)
@@ -301,8 +312,8 @@ class VideoDownloadEngine(
                                 downloadedBytes = downloaded,
                                 totalBytes = maxOf(totalBytes, downloaded),
                                 speedBytesPerSec = smoothedSpeed,
-                                localUri = target.uri.toString(),
-                                localFilePath = target.filePath
+                                localUri = null,
+                                localFilePath = null
                             )
                         }
                     }
@@ -310,13 +321,23 @@ class VideoDownloadEngine(
                 os.flush()
             }
 
+            // Download is 100% finished -> now create and populate the real destination file
+            val target = createTargetOutput(entity.fileName, entity.format, settings)
+            val writtenBytes = FileInputStream(tempFile).use { inp ->
+                BufferedOutputStream(target.outputStream, IO_BUFFER_SIZE).use { out ->
+                    val copied = inp.copyTo(out, bufferSize = IO_BUFFER_SIZE)
+                    out.flush()
+                    copied
+                }
+            }
             finalizeMediaStoreIfNeeded(target.uri)
+            tempFile.delete()
 
             repository.updateProgress(
                 id = entity.id,
                 status = DownloadStatus.COMPLETED,
-                downloadedBytes = downloaded,
-                totalBytes = maxOf(downloaded, totalBytes),
+                downloadedBytes = writtenBytes,
+                totalBytes = maxOf(writtenBytes, totalBytes),
                 speedBytesPerSec = 0L,
                 localUri = target.uri.toString(),
                 localFilePath = target.filePath
@@ -858,7 +879,7 @@ class VideoDownloadEngine(
             "mkv" -> "video/x-matroska"
             else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "video/mp4"
         }
-        val subfolder = settings.subfolderName.trim().ifBlank { "021dowanloder" }
+        val subfolder = settings.subfolderName.trim().ifBlank { "idowanloder" }
 
         // 1) Custom SAF folder selected by user
         if (settings.saveLocationMode == SaveLocationMode.CUSTOM_SAF &&
@@ -944,7 +965,7 @@ class VideoDownloadEngine(
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
             val channel = NotificationChannel(
                 channelId,
-                "دانلودهای 021dowanloder",
+                "دانلودهای idowanloder",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "اعلان وضعیت دانلود ویدیوها"

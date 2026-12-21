@@ -35,6 +35,7 @@ import com.example.data.model.GlassSettings
 import com.example.data.model.SaveLocationMode
 import com.example.data.model.VideoCodec
 import com.example.data.model.VideoQualityOption
+import com.example.data.model.stringsFor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -212,6 +213,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _tabFeedback.value = null
     }
 
+    private fun s() = stringsFor(settings.value.appLanguage)
+
     private fun triggerTabFeedback(type: TabFeedbackType, label: String) {
         _tabFeedback.value = TabFeedbackEvent(type = type, label = label)
     }
@@ -263,7 +266,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openUrlInBrowser(rawUrl: String, forceNewTab: Boolean = false) {
         val normalized = FormatUtils.normalizeUrlOrSearch(rawUrl)
         if (normalized == null) {
-            emitMessage("لطفاً یک آدرس سایت یا عبارت جستجو وارد کنید")
+            emitMessage(s().msgEnterUrlOrSearch)
             return
         }
         val isSearch = FormatUtils.normalizeUserUrl(rawUrl) == null
@@ -285,7 +288,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val targetTabId = if (forceNewTab || currentTabId == null) {
                 val newId = browserRepository.createAndActivateTab(normalized, displayTitle)
                 _activeBrowserTabId.value = newId
-                triggerTabFeedback(TabFeedbackType.ADDED, "تب جدید اضافه شد")
+                triggerTabFeedback(TabFeedbackType.ADDED, s().msgTabAdded)
                 newId
             } else {
                 browserRepository.updateTab(currentTabId, normalized, displayTitle)
@@ -310,7 +313,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isBrowserActive.value = false
         _showTabsSheet.value = false
         _selectedTab.value = AppTab.BROWSER
-        triggerTabFeedback(TabFeedbackType.ADDED, "تب جدید آماده است")
+        triggerTabFeedback(TabFeedbackType.ADDED, s().msgTabReady)
     }
 
     fun switchToBrowserTab(tab: BrowserTabEntity) {
@@ -329,7 +332,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             browserRepository.closeTab(tab.id)
             _browserTabLifecycle.tryEmit(BrowserTabLifecycleEvent.Closed(tab.id))
-            triggerTabFeedback(TabFeedbackType.DELETED, "تب بسته شد")
+            triggerTabFeedback(TabFeedbackType.DELETED, s().msgTabClosed)
             if (_activeBrowserTabId.value == tab.id) {
                 val remaining = browserTabs.value.firstOrNull { it.id != tab.id }
                 if (remaining != null) {
@@ -354,21 +357,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isBrowserActive.value = false
             _browserUrl.value = ""
             _browserPageTitle.value = ""
-            triggerTabFeedback(TabFeedbackType.CLEARED, "همه تب‌ها بسته شدند")
+            triggerTabFeedback(TabFeedbackType.CLEARED, s().msgAllTabsClosed)
         }
     }
 
     fun clearAllBookmarks() {
         viewModelScope.launch {
             browserRepository.clearBookmarks()
-            emitMessage("همه بوکمارک‌ها پاک شدند")
+            emitMessage(s().msgBookmarksCleared)
         }
     }
 
     fun clearRecentSites() {
         viewModelScope.launch {
             browserRepository.clearRecentSites()
-            emitMessage("سایت‌های اخیر پاک شدند")
+            emitMessage(s().msgRecentCleared)
         }
     }
 
@@ -392,14 +395,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val host = FormatUtils.extractHost(url)
         viewModelScope.launch {
             val added = browserRepository.toggleBookmark(url, title.ifBlank { host }, host)
-            emitMessage(if (added) "در بوکمارک ذخیره شد" else "از بوکمارک حذف شد")
+            emitMessage(if (added) s().msgBookmarkAdded else s().msgBookmarkRemoved)
         }
     }
 
     fun deleteBookmark(bookmark: BookmarkEntity) {
         viewModelScope.launch {
             browserRepository.deleteBookmark(bookmark.id)
-            emitMessage("بوکمارک حذف شد")
+            emitMessage(s().msgBookmarkDeleted)
         }
     }
 
@@ -437,7 +440,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val normalized = FormatUtils.normalizeUserUrl(rawUrl)
         if (normalized == null) {
             if (switchToLinksOnSuccess) {
-                emitMessage("لطفاً یک آدرس اینترنتی معتبر وارد کنید")
+                emitMessage(s().msgEnterValidUrl)
             }
             return
         }
@@ -455,11 +458,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             _showQualitySheet.value = true
                         }
                     } else if (switchToLinksOnSuccess) {
-                        emitMessage("ویدیویی در این آدرس پیدا نشد؛ صفحه را در مرورگر باز کنید و ویدیو را پخش نمایید.")
+                        emitMessage(s().msgNoVideoAtUrl)
                     }
                 }.onFailure { err ->
                     if (switchToLinksOnSuccess) {
-                        emitMessage("خطا در ارتباط با سرور: ${err.localizedMessage ?: "آدرس یا اینترنت را بررسی کنید"}")
+                        emitMessage(s().msgServerError(err.localizedMessage ?: s().unknownText))
                     }
                 }
             } finally {
@@ -511,10 +514,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (extracted.isNotEmpty()) {
                     mergeDetectedVideos(extracted)
                     if (showFeedback) {
-                        emitMessage("تمام کیفیت‌های ویدیو استخراج شد")
+                        emitMessage(s().msgAllQualitiesExtracted)
                     }
                 } else if (showFeedback) {
-                    emitMessage("ویدیویی در صفحه فعلی یافت نشد. ابتدا دکمه پخش ویدیو را بزنید.")
+                    emitMessage(s().msgNoVideoOnPage)
                 }
             } finally {
                 if (showFeedback) _isAnalyzing.value = false
@@ -626,7 +629,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         val isDirectStream = video.primaryUrl == quality.url || quality.isHlsPlaylist
         if (!isDirectStream && quality.sizeBytes != null && quality.sizeBytes in 1L until MIN_VIDEO_SIZE_BYTES) {
-            emitMessage("این فایل بسیار کوچک است (احتمالاً تبلیغ یا پیش‌نمایش) و دانلود نشد.")
+            emitMessage(s().msgFileTooSmall)
             return
         }
         val currentSettings = settings.value
@@ -637,37 +640,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val result = downloadEngine.enqueueDownload(finalVideo, quality, currentSettings)
         if (result == null) {
-            emitMessage("دانلود فقط روی وای‌فای فعال است؛ لطفاً به وای‌فای متصل شوید.")
+            emitMessage(s().msgWifiRequired)
         } else {
-            emitMessage("دانلود ${quality.label} آغاز شد")
+            emitMessage(s().msgDownloadStarted(quality.label))
         }
     }
 
     fun pauseDownload(entity: DownloadEntity) {
         downloadEngine.pauseDownload(entity)
-        emitMessage("دانلود متوقف شد")
+        emitMessage(s().msgDownloadPaused)
     }
 
     fun resumeDownload(entity: DownloadEntity) {
         val ok = downloadEngine.resumeDownload(entity, settings.value)
         if (ok) {
-            emitMessage("ادامه دانلود آغاز شد")
+            emitMessage(s().msgDownloadResumed)
         } else {
-            emitMessage("دانلود فقط روی وای‌فای فعال است؛ لطفاً به وای‌فای متصل شوید.")
+            emitMessage(s().msgWifiRequired)
         }
     }
 
     fun cancelDownload(entity: DownloadEntity) {
         downloadEngine.cancelDownload(entity)
-        emitMessage("دانلود لغو شد")
+        emitMessage(s().msgDownloadCancelled)
     }
 
     fun retryDownload(entity: DownloadEntity) {
         downloadEngine.retryDownload(entity, settings.value)
-        emitMessage("تلاش مجدد آغاز شد")
+        emitMessage(s().msgDownloadRetried)
     }
 
     fun deleteDownload(entity: DownloadEntity) {
+        downloadEngine.cleanupTempFiles(entity.id)
         viewModelScope.launch {
             downloadRepository.deleteById(entity.id)
         }
@@ -676,7 +680,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun openDownload(entity: DownloadEntity) {
         val opened = downloadEngine.openDownloadedFile(entity)
         if (!opened) {
-            emitMessage("برنامه‌ای برای پخش این فایل پیدا نشد")
+            emitMessage(s().msgNoPlayerFound)
         }
     }
 
@@ -684,7 +688,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val cm = getApplication<Application>().getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
             ?: return
         cm.setPrimaryClip(ClipData.newPlainText("video_url", text))
-        emitMessage("لینک دانلود در کلیپ‌بورد کپی شد")
+        emitMessage(s().msgLinkCopied)
     }
 
     fun shareUrl(url: String, title: String) {
@@ -694,7 +698,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             putExtra(Intent.EXTRA_TEXT, url)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(intent, "اشتراک‌گذاری لینک ویدیو").apply {
+        val chooser = Intent.createChooser(intent, s().msgShareTitle).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { getApplication<Application>().startActivity(chooser) }
@@ -734,18 +738,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val folderName = runCatching {
             DocumentFile.fromTreeUri(app, uri)?.name
-        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast(':') ?: "پوشه سفارشی"
+        }.getOrNull() ?: uri.lastPathSegment?.substringAfterLast(':') ?: s().msgCustomFolderDefault
 
         viewModelScope.launch {
             settingsDataStore.updateCustomFolder(uri.toString(), folderName)
-            emitMessage("پوشه ذخیره با موفقیت ثبت شد: $folderName")
+            emitMessage(s().msgFolderSaved(folderName))
         }
     }
 
     fun resetSaveFolder() {
         viewModelScope.launch {
             settingsDataStore.updateCustomFolder(null, null)
-            emitMessage("مسیر ذخیره به پیش‌فرض بازگشت")
+            emitMessage(s().msgFolderReset)
         }
     }
 
@@ -832,14 +836,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
-            emitMessage("کش مرورگر پاک شد")
+            emitMessage(s().msgCacheCleared)
         }
     }
 
     fun clearDownloadHistory() {
         viewModelScope.launch {
             downloadRepository.clearAll()
-            emitMessage("تاریخچه دانلود پاک شد")
+            emitMessage(s().msgHistoryCleared)
         }
     }
 

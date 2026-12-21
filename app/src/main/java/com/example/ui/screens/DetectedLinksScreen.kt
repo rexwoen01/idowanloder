@@ -21,7 +21,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
@@ -61,6 +60,7 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.model.DetectedVideo
 import com.example.data.model.FormatUtils
+import com.example.data.model.LocalAppStrings
 import com.example.data.model.VideoCodec
 import com.example.data.model.VideoQualityOption
 import com.example.ui.components.GlassChip
@@ -82,6 +82,7 @@ fun DetectedLinksScreen(
     bottomContentPadding: Dp
 ) {
     val style = LocalGlassStyle.current
+    val strings = LocalAppStrings.current
 
     Column(
         modifier = Modifier
@@ -98,15 +99,15 @@ fun DetectedLinksScreen(
         ) {
             Column {
                 Text(
-                    text = "ویدیوهای شناسایی‌شده",
+                    text = strings.detectedVideosTitle,
                     style = MaterialTheme.typography.headlineMedium,
                     color = style.textPrimary
                 )
                 Text(
                     text = if (detectedVideos.isEmpty()) {
-                        "آماده استخراج تمام کیفیت‌ها و حجم تقریبی"
+                        strings.detectedSubtitleEmpty
                     } else {
-                        "${detectedVideos.size} ویدیو با لینک دانلود آماده"
+                        strings.detectedSubtitleCount(detectedVideos.size)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = style.textSecondary
@@ -119,7 +120,7 @@ fun DetectedLinksScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.DeleteSweep,
-                        contentDescription = "پاک‌سازی لیست ویدیوها",
+                        contentDescription = strings.clearDetectedLinks,
                         tint = style.textSecondary
                     )
                 }
@@ -146,7 +147,7 @@ fun DetectedLinksScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_empty_media),
-                                contentDescription = "تصویر خالی بودن لیست ویدیوها",
+                                contentDescription = strings.noDetectedYet,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(144.dp)
@@ -154,19 +155,19 @@ fun DetectedLinksScreen(
                                     .border(1.dp, style.borderTopColor.copy(alpha = 0.5f), RoundedCornerShape(26.dp))
                             )
                             Text(
-                                text = "هنوز ویدیویی شناسایی نشده",
+                                text = strings.noDetectedYet,
                                 style = MaterialTheme.typography.titleLarge,
                                 color = style.textPrimary
                             )
                             Text(
-                                text = "در تب مرورگر وارد سایت مورد نظر شوید و ویدیو را پخش کنید، یا لینک مستقیم MP4 / M3U8 را وارد نمایید تا تمام کیفیت‌ها اینجا ظاهر شوند.",
+                                text = strings.emptyLinksBody,
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = style.textSecondary,
                                 textAlign = TextAlign.Center
                             )
                             Spacer(Modifier.height(4.dp))
                             LiquidGlassPrimaryButton(
-                                text = "باز کردن مرورگر",
+                                text = strings.openBrowserBtn,
                                 icon = Icons.Rounded.Language,
                                 onClick = onGoToBrowser,
                                 testTag = "empty_links_open_browser"
@@ -205,17 +206,7 @@ fun DetectedVideoCard(
     modifier: Modifier = Modifier
 ) {
     val style = LocalGlassStyle.current
-    var showEstimatedMatrix by remember { mutableStateOf(false) }
-
-    val durationMinutesForVideo = remember(video.durationSeconds) {
-        ((video.durationSeconds ?: 0L) / 60L).toInt().coerceAtLeast(10)
-    }
-    val estimatedRows = remember(durationMinutesForVideo, defaultCodec) {
-        FormatUtils.estimateSizesForDuration(
-            durationSeconds = video.durationSeconds?.takeIf { it > 0L } ?: (durationMinutesForVideo * 60L),
-            codec = defaultCodec
-        )
-    }
+    val strings = LocalAppStrings.current
 
     LiquidGlassCard(
         modifier = modifier.fillMaxWidth(),
@@ -277,7 +268,7 @@ fun DetectedVideoCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         GlassChip(
-                            text = video.sourceType.labelFa,
+                            text = strings.sourceTypeLabel(video.sourceType),
                             selected = true,
                             accentColor = style.palette.tertiary
                         )
@@ -309,33 +300,20 @@ fun DetectedVideoCard(
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
-                        text = "احتمال وجود رمزگذاری DRM در این استریم وجود دارد.",
+                        text = strings.drmWarningText,
                         style = MaterialTheme.typography.bodySmall,
                         color = style.textPrimary
                     )
                 }
             }
 
-            // Domain + quick toggle for full quality size estimate comparison
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    Text(
-                        text = video.hostDomain,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                        color = style.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                GlassChip(
-                    text = if (showEstimatedMatrix) "بستن برآورد حجم" else "تخمین تمام کیفیت‌ها",
-                    icon = Icons.Rounded.Calculate,
-                    selected = showEstimatedMatrix,
-                    onClick = { showEstimatedMatrix = !showEstimatedMatrix }
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Text(
+                    text = video.hostDomain,
+                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                    color = style.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -343,7 +321,7 @@ fun DetectedVideoCard(
 
             // Real extracted downloadable quality rows
             Text(
-                text = "لینک‌های دانلود موجود (${video.qualities.size} کیفیت)",
+                text = strings.availableDownloadLinks(video.qualities.size),
                 style = MaterialTheme.typography.labelLarge,
                 color = style.textSecondary
             )
@@ -359,55 +337,6 @@ fun DetectedVideoCard(
                     )
                 }
             }
-
-            // Expandable variable-quality approximate size comparison for this video
-            AnimatedVisibility(visible = showEstimatedMatrix) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(
-                            if (style.isDark) Color.Black.copy(alpha = 0.20f)
-                            else Color.White.copy(alpha = 0.55f)
-                        )
-                        .border(1.dp, style.dividerColor, RoundedCornerShape(18.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "برآورد حجم با کیفیت متغیر (${defaultCodec.labelFa}) • مدت: ${
-                            if (video.durationSeconds != null && video.durationSeconds > 0)
-                                FormatUtils.formatDuration(video.durationSeconds)
-                            else "$durationMinutesForVideo دقیقه فرضی"
-                        }",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = style.palette.primary
-                    )
-                    estimatedRows.forEach { est ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                                Text(
-                                    text = "${est.label} (${String.format(java.util.Locale.US, "%.1f Mbps", est.bitrateMbps)})",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
-                                    color = style.textSecondary
-                                )
-                                Text(
-                                    text = FormatUtils.formatBytes(est.estimatedBytes, approximate = true),
-                                    style = MaterialTheme.typography.bodySmall.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = style.textPrimary
-                                )
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -421,6 +350,7 @@ fun QualityDownloadRow(
     onShare: () -> Unit
 ) {
     val style = LocalGlassStyle.current
+    val strings = LocalAppStrings.current
     val fallbackEstBytes = if (quality.sizeBytes == null && durationSeconds != null && durationSeconds > 0) {
         FormatUtils.estimateBytesFromBitrate(
             quality.bitrateBps.takeIf { it > 0L } ?: FormatUtils.referenceBitrateForHeight(quality.height),
@@ -477,7 +407,7 @@ fun QualityDownloadRow(
                     if (shownSizeBytes != null && shownSizeBytes > 0L) {
                         add(FormatUtils.formatBytes(shownSizeBytes, approximate = isApprox))
                     } else {
-                        add("حجم نامشخص")
+                        add(strings.unknownSize)
                     }
                     if (quality.bitrateBps > 0L) {
                         add(FormatUtils.formatBitrate(quality.bitrateBps))
@@ -500,7 +430,7 @@ fun QualityDownloadRow(
         IconButton(onClick = onCopy) {
             Icon(
                 imageVector = Icons.Rounded.ContentCopy,
-                contentDescription = "کپی لینک ${quality.label}",
+                contentDescription = strings.copyLinkOf(quality.label),
                 tint = style.textSecondary,
                 modifier = Modifier.size(18.dp)
             )
@@ -510,7 +440,7 @@ fun QualityDownloadRow(
         IconButton(onClick = onShare) {
             Icon(
                 imageVector = Icons.Rounded.Share,
-                contentDescription = "اشتراک‌گذاری لینک ${quality.label}",
+                contentDescription = strings.shareLinkOf(quality.label),
                 tint = style.textSecondary,
                 modifier = Modifier.size(18.dp)
             )
@@ -530,7 +460,7 @@ fun QualityDownloadRow(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Download,
-                    contentDescription = "دانلود کیفیت ${quality.label}",
+                    contentDescription = strings.downloadQualityOf(quality.label),
                     tint = Color.White,
                     modifier = Modifier.size(20.dp)
                 )

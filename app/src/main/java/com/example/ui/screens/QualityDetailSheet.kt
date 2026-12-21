@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.DetectedVideo
 import com.example.data.model.FormatUtils
+import com.example.data.model.LocalAppStrings
 import com.example.data.model.VideoCodec
 import com.example.data.model.VideoQualityOption
 import com.example.ui.components.GlassChip
@@ -83,6 +84,7 @@ fun QualityDetailSheet(
     onShareLink: (String, String) -> Unit
 ) {
     val style = LocalGlassStyle.current
+    val strings = LocalAppStrings.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     val cleanedVideos = remember(detectedVideos) {
@@ -131,7 +133,7 @@ fun QualityDetailSheet(
                 ) {
                     cleanedVideos.take(4).forEachIndexed { idx, v ->
                         GlassChip(
-                            text = "ویدیو ${idx + 1}",
+                            text = strings.videoIndexLabel(idx + 1),
                             selected = v.id == currentVideo.id,
                             onClick = { selectedVideoId = v.id }
                         )
@@ -209,7 +211,7 @@ fun QualityDetailSheet(
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
-                            text = "${currentVideo.sourceType.labelFa} • ${currentVideo.hostDomain}",
+                            text = "${strings.sourceTypeLabel(currentVideo.sourceType)} • ${currentVideo.hostDomain}",
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = style.textSecondary,
                             maxLines = 1,
@@ -253,7 +255,7 @@ fun QualityDetailSheet(
                     IconButton(onClick = { showRenameInput = false }) {
                         Icon(
                             imageVector = Icons.Rounded.Check,
-                            contentDescription = "تایید نام",
+                            contentDescription = strings.confirmNameDesc,
                             tint = style.palette.primary,
                             modifier = Modifier.size(20.dp)
                         )
@@ -318,7 +320,7 @@ fun QualityDetailSheet(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "انتخاب‌شده",
+                                    contentDescription = strings.selectedDesc,
                                     tint = Color.White,
                                     modifier = Modifier.size(12.dp)
                                 )
@@ -366,13 +368,13 @@ fun QualityDetailSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassChip(
-                        text = "کپی لینک ${q.label.substringBefore(" ")}",
+                        text = strings.copyQualityLink(q.label.substringBefore(" ")),
                         icon = Icons.Rounded.ContentCopy,
                         onClick = { onCopyLink(q.url) },
                         modifier = Modifier.weight(1f)
                     )
                     GlassChip(
-                        text = "اشتراک",
+                        text = strings.shareBtn,
                         icon = Icons.Rounded.Share,
                         onClick = { onShareLink(q.url, customTitle) }
                     )
@@ -389,21 +391,21 @@ fun QualityDetailSheet(
             ) {
                 SheetActionItem(
                     icon = Icons.Rounded.Close,
-                    label = "بستن",
+                    label = strings.closeBtn,
                     tint = style.textSecondary,
                     onClick = onDismiss,
                     testTag = "sheet_close_button"
                 )
                 SheetActionItem(
                     icon = Icons.Rounded.Edit,
-                    label = "تغییر نام",
+                    label = strings.renameBtn,
                     tint = style.textPrimary,
                     onClick = { showRenameInput = !showRenameInput },
                     testTag = "sheet_rename_button"
                 )
                 SheetActionItem(
                     icon = Icons.Rounded.Download,
-                    label = "دانلود",
+                    label = strings.downloadBtn,
                     tint = style.palette.primary,
                     highlighted = true,
                     onClick = {

@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadEntity
-import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Schedule
 import com.example.data.model.DownloadFilter
 import com.example.data.model.DownloadStatus
@@ -132,26 +131,13 @@ fun DownloadsScreen(
                     color = style.textSecondary
                 )
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (turboEnabled) {
-                    GlassChip(
-                        text = strings.turboSpeedBadge,
-                        icon = Icons.Rounded.Speed,
-                        selected = true,
-                        accentColor = style.palette.primary
-                    )
-                }
-                if (totalUsedBytes > 0L) {
-                    GlassChip(
-                        text = FormatUtils.formatBytes(totalUsedBytes),
-                        icon = Icons.Rounded.Storage,
-                        selected = true,
-                        accentColor = style.palette.tertiary
-                    )
-                }
+            if (totalUsedBytes > 0L) {
+                GlassChip(
+                    text = FormatUtils.formatBytes(totalUsedBytes),
+                    icon = Icons.Rounded.Storage,
+                    selected = true,
+                    accentColor = style.palette.tertiary
+                )
             }
         }
 
@@ -191,7 +177,7 @@ fun DownloadsScreen(
                         ) {
                             Image(
                                 painter = painterResource(id = R.drawable.img_empty_media),
-                                contentDescription = "تصویر خالی بودن دانلودها",
+                                contentDescription = strings.emptyDownloadsTitle,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .size(136.dp)

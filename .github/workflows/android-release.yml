@@ -54,7 +54,7 @@ jobs:
           fi
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          APK_DEST="021dowanloder-${TAG}.apk"
+          APK_DEST="idowanloder-${TAG}.apk"
           cp "$APK_SRC" "$APK_DEST"
           echo "apk=${APK_DEST}" >> "$GITHUB_OUTPUT"
 
@@ -62,7 +62,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
-          name: 021dowanloder ${{ steps.meta.outputs.tag }}
+          name: idowanloder ${{ steps.meta.outputs.tag }}
           generate_release_notes: true
           files: ${{ steps.meta.outputs.apk }}
         env:

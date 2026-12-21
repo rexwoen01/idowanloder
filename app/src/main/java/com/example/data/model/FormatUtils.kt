@@ -161,7 +161,7 @@ object FormatUtils {
     }
 
     fun displayFolderPath(settings: GlassSettings): String {
-        val folder = settings.subfolderName.trim().ifBlank { "021dowanloder" }
+        val folder = settings.subfolderName.trim().ifBlank { "idowanloder" }
         return when (settings.saveLocationMode) {
             SaveLocationMode.DOWNLOADS -> "Downloads/$folder"
             SaveLocationMode.MOVIES -> "Movies/$folder"

@@ -743,7 +743,7 @@ fun BrowserExtractorScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "پاک کردن آدرس",
+                                contentDescription = strings.clearAddress,
                                 tint = style.textSecondary,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -775,7 +775,7 @@ fun BrowserExtractorScreen(
                         } else {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.KeyboardReturn,
-                                contentDescription = "باز کردن یا جستجو",
+                                contentDescription = strings.openOrSearch,
                                 tint = style.textPrimary,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -1041,7 +1041,7 @@ fun BrowserExtractorScreen(
                         IconButton(onClick = onDismissClipboard) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,
-                                contentDescription = "بستن پیشنهاد کلیپ‌بورد",
+                                contentDescription = strings.dismissClipboardDesc,
                                 tint = style.textMuted,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -1109,7 +1109,7 @@ fun BrowserExtractorScreen(
                             } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Refresh,
-                                    contentDescription = "بروزرسانی صفحه",
+                                    contentDescription = strings.reloadPage,
                                     tint = if (pullFraction >= 1f) style.palette.primary else style.textSecondary,
                                     modifier = Modifier
                                         .size(22.dp)
@@ -1268,6 +1268,7 @@ private fun FloatingDownloadFab(
     onClick: () -> Unit
 ) {
     val style = LocalGlassStyle.current
+    val strings = LocalAppStrings.current
     val isReady = count > 0
     val pulseTransition = androidx.compose.animation.core.rememberInfiniteTransition(label = "fab_pulse")
     val ringScale by pulseTransition.animateFloat(
@@ -1349,9 +1350,9 @@ private fun FloatingDownloadFab(
                     Icon(
                         imageVector = Icons.Rounded.Download,
                         contentDescription = when {
-                            isReady -> "نمایش لینک‌های دانلود ($count کیفیت)"
-                            isProbing -> "در حال بررسی کیفیت‌های ویدیو"
-                            else -> "جستجوی ویدیوی این صفحه"
+                            isReady -> strings.showDownloadLinksDesc(count)
+                            isProbing -> strings.checkingQualitiesDesc
+                            else -> strings.scanPageVideoDesc
                         },
                         tint = Color.White,
                         modifier = Modifier.size(26.dp)

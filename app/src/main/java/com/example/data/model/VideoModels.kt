@@ -82,7 +82,7 @@ data class GlassSettings(
     val saveLocationMode: SaveLocationMode = SaveLocationMode.DOWNLOADS,
     val customFolderUri: String? = null,
     val customFolderName: String? = null,
-    val subfolderName: String = "021dowanloder",
+    val subfolderName: String = "idowanloder",
     val wifiOnly: Boolean = false,
     val autoDetectClipboard: Boolean = true,
     val enableNotifications: Boolean = true,
