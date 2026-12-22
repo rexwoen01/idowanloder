@@ -42,7 +42,7 @@ jobs:
           chmod +x gradlew || true
 
       - name: Build Universal APK
-        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace -no-build-cache
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace -no-build-cache no-configuration-cache
 
       - name: Align & Sign Universal APK (V1 + V2 + V3) and verify ABIs
         id: meta
