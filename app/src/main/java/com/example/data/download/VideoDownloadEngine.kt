@@ -557,7 +557,13 @@ class VideoDownloadEngine(
         val tmpDir = File(context.cacheDir, "hls_tmp_${entity.id}").apply { mkdirs() }
         val videoExt = if (videoPlaylist.isFmp4) "mp4" else "ts"
         val videoTmpFile = File(tmpDir, "video_raw.$videoExt")
-        val audioTmpFile = if (audioPlaylist != null) File(tmpDir, "audio_raw.mp4") else null
+        val audioExt = when {
+            audioPlaylist == null -> "mp4"
+            audioPlaylist.isFmp4 -> "mp4"
+            audioPlaylist.segments.firstOrNull()?.url?.substringBefore('?')?.endsWith(".aac", ignoreCase = true) == true -> "aac"
+            else -> "ts"
+        }
+        val audioTmpFile = if (audioPlaylist != null) File(tmpDir, "audio_raw.$audioExt") else null
         val muxedTmpFile = File(tmpDir, "muxed_output.mp4")
 
         val totalSteps = videoPlaylist.segments.size + (audioPlaylist?.segments?.size ?: 0)
@@ -656,90 +662,91 @@ class VideoDownloadEngine(
             os.flush()
         }
 
-        // 2) Download separate audio track segments in parallel batches when present
+        // 2) Download separate audio track segments in parallel batches when present.
+        // Never silently swallow audio failures into a mute video.
         if (audioPlaylist != null && audioTmpFile != null) {
-            runCatching {
-                BufferedOutputStream(FileOutputStream(audioTmpFile, false), IO_BUFFER_SIZE).use { aos ->
-                    if (audioPlaylist.initSegment != null) {
-                        val initBytes = fetchSegmentBytesWithRetry(
-                            seg = audioPlaylist.initSegment,
-                            referer = entity.pageUrl,
-                            keyCache = keyCache
-                        )
-                        aos.write(initBytes)
-                        liveDownloaded.addAndGet(initBytes.size.toLong())
-                    }
-                    var aStart = 0
-                    while (aStart < audioPlaylist.segments.size) {
-                        if (!scope.isActive || pauseRequested.contains(entity.id) || cancelRequested.contains(entity.id)) {
-                            aos.flush()
-                            val cancelled = cancelRequested.remove(entity.id)
-                            pauseRequested.remove(entity.id)
-                            if (cancelled) tmpDir.deleteRecursively()
-                            repository.updateProgress(
-                                id = entity.id,
-                                status = if (cancelled) DownloadStatus.CANCELLED else DownloadStatus.PAUSED,
-                                downloadedBytes = liveDownloaded.get(),
-                                totalBytes = maxOf(estimatedTotal, liveDownloaded.get()),
-                                speedBytesPerSec = 0L,
-                                hlsSegmentIndex = videoPlaylist.segments.size
-                            )
-                            return
-                        }
-                        val aEnd = minOf(aStart + batchSize, audioPlaylist.segments.size)
-                        val aBatch = coroutineScope {
-                            (aStart until aEnd).map { aIdx ->
-                                async(Dispatchers.IO) {
-                                    val bytes = fetchSegmentBytesWithRetry(
-                                        seg = audioPlaylist.segments[aIdx],
-                                        referer = entity.pageUrl,
-                                        keyCache = keyCache
-                                    )
-                                    liveDownloaded.addAndGet(bytes.size.toLong())
-                                    bytes
-                                }
-                            }.awaitAll()
-                        }
-                        for (aBytes in aBatch) {
-                            aos.write(aBytes)
-                        }
-                        aStart = aEnd
-
-                        val now = System.currentTimeMillis()
-                        val cur = liveDownloaded.get()
-                        if (now - lastTime >= PROGRESS_INTERVAL_MS || aStart >= audioPlaylist.segments.size) {
-                            val instantSpeed = ((cur - lastBytes).coerceAtLeast(0L) * 1000L) /
-                                (now - lastTime).coerceAtLeast(1L)
-                            smoothedSpeed = if (smoothedSpeed == 0L) instantSpeed
-                            else ((smoothedSpeed * 6L + instantSpeed * 4L) / 10L)
-                            lastBytes = cur
-                            lastTime = now
-                            val doneSteps = videoPlaylist.segments.size + aStart
-                            val dynamicTotal = maxOf(
-                                cur,
-                                ((cur.toDouble() / doneSteps.coerceAtLeast(1)) * totalSteps).toLong()
-                            )
-                            repository.updateProgress(
-                                id = entity.id,
-                                status = DownloadStatus.DOWNLOADING,
-                                downloadedBytes = cur,
-                                totalBytes = dynamicTotal,
-                                speedBytesPerSec = smoothedSpeed,
-                                hlsSegmentIndex = videoPlaylist.segments.size
-                            )
-                        }
-                    }
-                    aos.flush()
+            BufferedOutputStream(FileOutputStream(audioTmpFile, false), IO_BUFFER_SIZE).use { aos ->
+                if (audioPlaylist.initSegment != null) {
+                    val initBytes = fetchSegmentBytesWithRetry(
+                        seg = audioPlaylist.initSegment,
+                        referer = entity.pageUrl,
+                        keyCache = keyCache
+                    )
+                    aos.write(initBytes)
+                    liveDownloaded.addAndGet(initBytes.size.toLong())
                 }
-            }.onFailure {
-                runCatching { audioTmpFile.delete() }
+                var aStart = 0
+                while (aStart < audioPlaylist.segments.size) {
+                    if (!scope.isActive || pauseRequested.contains(entity.id) || cancelRequested.contains(entity.id)) {
+                        aos.flush()
+                        val cancelled = cancelRequested.remove(entity.id)
+                        pauseRequested.remove(entity.id)
+                        if (cancelled) tmpDir.deleteRecursively()
+                        repository.updateProgress(
+                            id = entity.id,
+                            status = if (cancelled) DownloadStatus.CANCELLED else DownloadStatus.PAUSED,
+                            downloadedBytes = liveDownloaded.get(),
+                            totalBytes = maxOf(estimatedTotal, liveDownloaded.get()),
+                            speedBytesPerSec = 0L,
+                            hlsSegmentIndex = videoPlaylist.segments.size
+                        )
+                        return
+                    }
+                    val aEnd = minOf(aStart + batchSize, audioPlaylist.segments.size)
+                    val aBatch = coroutineScope {
+                        (aStart until aEnd).map { aIdx ->
+                            async(Dispatchers.IO) {
+                                val bytes = fetchSegmentBytesWithRetry(
+                                    seg = audioPlaylist.segments[aIdx],
+                                    referer = entity.pageUrl,
+                                    keyCache = keyCache
+                                )
+                                liveDownloaded.addAndGet(bytes.size.toLong())
+                                bytes
+                            }
+                        }.awaitAll()
+                    }
+                    for (aBytes in aBatch) {
+                        aos.write(aBytes)
+                    }
+                    aStart = aEnd
+
+                    val now = System.currentTimeMillis()
+                    val cur = liveDownloaded.get()
+                    if (now - lastTime >= PROGRESS_INTERVAL_MS || aStart >= audioPlaylist.segments.size) {
+                        val instantSpeed = ((cur - lastBytes).coerceAtLeast(0L) * 1000L) /
+                            (now - lastTime).coerceAtLeast(1L)
+                        smoothedSpeed = if (smoothedSpeed == 0L) instantSpeed
+                        else ((smoothedSpeed * 6L + instantSpeed * 4L) / 10L)
+                        lastBytes = cur
+                        lastTime = now
+                        val doneSteps = videoPlaylist.segments.size + aStart
+                        val dynamicTotal = maxOf(
+                            cur,
+                            ((cur.toDouble() / doneSteps.coerceAtLeast(1)) * totalSteps).toLong()
+                        )
+                        repository.updateProgress(
+                            id = entity.id,
+                            status = DownloadStatus.DOWNLOADING,
+                            downloadedBytes = cur,
+                            totalBytes = dynamicTotal,
+                            speedBytesPerSec = smoothedSpeed,
+                            hlsSegmentIndex = videoPlaylist.segments.size
+                        )
+                    }
+                }
+                aos.flush()
             }
         }
 
-        // 3) Remux into a universally playable MP4 (or WebM for VP8/VP9) via Android MediaMuxer
+        // 3) Remux into a universally playable MP4 (or WebM for VP8/VP9) via Android MediaMuxer.
+        // Mp4Remuxer guarantees audio is never silently stripped: if muxing fails or drops audio,
+        // keep the original `.ts`/audio-bearing container when audio is embedded, or fail cleanly
+        // when separate audio could not be merged.
+        val validAudioFile = audioTmpFile?.takeIf { it.exists() && it.length() > 0L }
         val muxExt = Mp4Remuxer.muxToContainer(
             videoFile = videoTmpFile,
-            audioFile = audioTmpFile?.takeIf { it.exists() && it.length() > 0L },
+            audioFile = validAudioFile,
             outputFile = muxedTmpFile
         )
         val finalSourceFile: File
@@ -747,6 +754,8 @@ class VideoDownloadEngine(
         if (muxExt != null && muxedTmpFile.exists() && muxedTmpFile.length() > 1024L) {
             finalSourceFile = muxedTmpFile
             finalExt = muxExt
+        } else if (validAudioFile != null && !Mp4Remuxer.hasAudioTrack(videoTmpFile)) {
+            error("ترکیب صدا و تصویر با موفقیت انجام نشد")
         } else {
             finalSourceFile = videoTmpFile
             finalExt = videoExt

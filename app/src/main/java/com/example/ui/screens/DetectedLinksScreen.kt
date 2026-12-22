@@ -177,9 +177,7 @@ fun DetectedLinksScreen(
                 }
             } else {
                 val filteredVideos = detectedVideos.mapNotNull { video ->
-                    val bigQualities = video.qualities.filterNot { q ->
-                        q.sizeBytes != null && q.sizeBytes in 1L..1_499_999L
-                    }
+                    val bigQualities = FormatUtils.cleanDisplayQualities(video.qualities)
                     if (bigQualities.isEmpty()) null else video.copy(qualities = bigQualities)
                 }
                 items(filteredVideos, key = { it.id }) { video ->
@@ -388,7 +386,7 @@ fun QualityDownloadRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
-                        text = quality.label,
+                        text = FormatUtils.displayQualityLabel(quality),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = style.textPrimary,
@@ -396,7 +394,7 @@ fun QualityDownloadRow(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = quality.format.uppercase(),
+                        text = if (quality.format.equals("m3u8", true)) "MP4" else quality.format.uppercase(),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = style.palette.tertiary
                     )

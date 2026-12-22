@@ -306,22 +306,31 @@ class VideoAnalyzer {
                     sourceType = StreamSourceType.HLS,
                     primaryUrl = streamUrl,
                     isDrmHint = hasDrmHint,
-                    qualities = listOf(
-                        VideoQualityOption(
-                            label = qualityHint.ifBlank { "HLS Auto" },
-                            resolution = if (knownWidth > 0 && knownHeight > 0) "${knownWidth}×${knownHeight}" else "Adaptive",
-                            height = knownHeight,
-                            url = streamUrl,
-                            format = "m3u8",
-                            bitrateBps = FormatUtils.referenceBitrateForHeight(knownHeight),
-                            sizeBytes = FormatUtils.estimateBytesFromBitrate(
-                                FormatUtils.referenceBitrateForHeight(knownHeight),
-                                knownDurationSeconds
-                            ),
-                            isExactSize = false,
-                            isHlsPlaylist = true
+                    qualities = run {
+                        val guessed = FormatUtils.guessQualityLabelFromUrl(streamUrl)
+                        val h = if (knownHeight > 0) knownHeight else guessed.second
+                        val cleanLabel = when {
+                            qualityHint.isNotBlank() && !qualityHint.equals("HLS", true) && !qualityHint.equals("HLS Auto", true) -> qualityHint
+                            h > 0 -> "${h}p"
+                            else -> "MP4"
+                        }
+                        listOf(
+                            VideoQualityOption(
+                                label = cleanLabel,
+                                resolution = if (knownWidth > 0 && knownHeight > 0) "${knownWidth}×${knownHeight}" else resolutionForHeight(h),
+                                height = h,
+                                url = streamUrl,
+                                format = "mp4",
+                                bitrateBps = FormatUtils.referenceBitrateForHeight(h),
+                                sizeBytes = FormatUtils.estimateBytesFromBitrate(
+                                    FormatUtils.referenceBitrateForHeight(h),
+                                    knownDurationSeconds
+                                ),
+                                isExactSize = false,
+                                isHlsPlaylist = true
+                            )
                         )
-                    )
+                    }
                 )
             }
         }
@@ -515,7 +524,7 @@ class VideoAnalyzer {
                     )
                 }
             }.awaitAll()
-        }.distinctBy { it.url }.sortedByDescending { it.height }
+        }.let { FormatUtils.cleanDisplayQualities(it) }
 
         DetectedVideo(
             title = title,
@@ -715,23 +724,24 @@ class VideoAnalyzer {
         }
 
         val finalQualities = if (variants.isNotEmpty()) {
-            variants
-                .distinctBy { "${it.height}_${it.bitrateBps}" }
-                .sortedByDescending { if (it.height > 0) it.height.toLong() * 100_000_000L + it.bitrateBps else it.bitrateBps }
-                .map { q ->
-                    val effectiveBitrate = if (q.bitrateBps > 0L) q.bitrateBps else FormatUtils.referenceBitrateForHeight(q.height)
-                    q.copy(
-                        sizeBytes = FormatUtils.estimateBytesFromBitrate(effectiveBitrate, totalDuration),
-                        isExactSize = false
-                    )
-                }
+            val estimated = variants.map { q ->
+                val effectiveBitrate = if (q.bitrateBps > 0L) q.bitrateBps else FormatUtils.referenceBitrateForHeight(q.height)
+                q.copy(
+                    sizeBytes = FormatUtils.estimateBytesFromBitrate(effectiveBitrate, totalDuration),
+                    isExactSize = false
+                )
+            }
+            FormatUtils.cleanDisplayQualities(estimated)
         } else {
-            val estRate = FormatUtils.referenceBitrateForHeight(720)
+            val guessed = FormatUtils.guessQualityLabelFromUrl(playlistUrl)
+            val inferredHeight = guessed.second
+            val estRate = FormatUtils.referenceBitrateForHeight(inferredHeight)
+            val inferredLabel = if (inferredHeight > 0) "${inferredHeight}p" else ""
             listOf(
                 VideoQualityOption(
-                    label = "HLS (کیفیت اصلی)",
-                    resolution = "Adaptive",
-                    height = 720,
+                    label = inferredLabel,
+                    resolution = resolutionForHeight(inferredHeight),
+                    height = inferredHeight,
                     url = playlistUrl,
                     format = "mp4",
                     bitrateBps = estRate,

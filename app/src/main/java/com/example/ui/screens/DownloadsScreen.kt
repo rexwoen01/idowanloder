@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -216,6 +219,7 @@ fun DownloadsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DownloadItemCard(
     item: DownloadEntity,
@@ -316,59 +320,121 @@ private fun DownloadItemCard(
                                 text = item.qualityLabel,
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
                                 color = style.textSecondary,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
 
-            // Progress bar for active or paused downloads
-            if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.PENDING || status == DownloadStatus.PAUSED) {
-                LinearProgressIndicator(
-                    progress = { progress },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(RoundedCornerShape(50)),
-                    color = if (status == DownloadStatus.PAUSED) StatusWarning else style.palette.primary,
-                    trackColor = style.dividerColor
-                )
+            // Size & Percentage row (full width so nothing gets squeezed or clipped)
+            val showProgress = status == DownloadStatus.DOWNLOADING ||
+                status == DownloadStatus.PENDING ||
+                status == DownloadStatus.PAUSED
+            val progressPercent = (progress * 100f).toInt().coerceIn(0, 100)
+            val sizeText = if (item.totalBytes > 0L) {
+                "${FormatUtils.formatBytes(item.downloadedBytes)} / ${FormatUtils.formatBytes(item.totalBytes)}"
+            } else {
+                FormatUtils.formatBytes(item.downloadedBytes)
             }
 
-            // Size + Speed + Path metadata row
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                        val sizeText = if (item.totalBytes > 0L) {
-                            "${FormatUtils.formatBytes(item.downloadedBytes)} / ${FormatUtils.formatBytes(item.totalBytes)}"
-                        } else {
-                            FormatUtils.formatBytes(item.downloadedBytes)
-                        }
-                        val speedText = if (status == DownloadStatus.DOWNLOADING && item.speedBytesPerSec > 0L) {
-                            " • ${formatSpeedBytesPerSec(item.speedBytesPerSec)}"
-                        } else ""
                         Text(
-                            text = sizeText + speedText,
+                            text = sizeText,
                             style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = style.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    if (status == DownloadStatus.DOWNLOADING) {
+                    if (showProgress && item.totalBytes > 0L) {
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = "$progressPercent%",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (status == DownloadStatus.PAUSED) StatusWarning else style.palette.primary,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                if (showProgress) {
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(50)),
+                        color = if (status == DownloadStatus.PAUSED) StatusWarning else style.palette.primary,
+                        trackColor = style.dividerColor
+                    )
+                }
+
+                // Dedicated live Speed & ETA pills (wraps cleanly via FlowRow on narrow screens)
+                if (status == DownloadStatus.DOWNLOADING) {
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (item.speedBytesPerSec > 0L) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(style.palette.primary.copy(alpha = if (style.isDark) 0.18f else 0.12f))
+                                    .border(1.dp, style.palette.primary.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Speed,
+                                    contentDescription = null,
+                                    tint = style.palette.primary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                    Text(
+                                        text = formatSpeedBytesPerSec(item.speedBytesPerSec),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = style.palette.primary,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+                        }
+
                         Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (style.isDark) Color.White.copy(alpha = 0.08f)
+                                    else Color.Black.copy(alpha = 0.05f)
+                                )
+                                .border(1.dp, style.borderTopColor.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = strings.etaLabel,
-                                tint = style.palette.primary,
+                                tint = style.textSecondary,
                                 modifier = Modifier.size(13.dp)
                             )
                             Text(
@@ -378,7 +444,7 @@ private fun DownloadItemCard(
                                     strings.calculatingEta
                                 },
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = style.palette.primary,
+                                color = style.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -386,7 +452,9 @@ private fun DownloadItemCard(
                     }
                 }
 
+                // Folder path on its own full-width line so it never squeezes size/speed
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
@@ -394,7 +462,7 @@ private fun DownloadItemCard(
                         imageVector = Icons.Rounded.Folder,
                         contentDescription = null,
                         tint = style.textMuted,
-                        modifier = Modifier.size(14.dp)
+                        modifier = Modifier.size(13.dp)
                     )
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                         Text(
@@ -402,7 +470,8 @@ private fun DownloadItemCard(
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                             color = style.textMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
                         )
                     }
                 }

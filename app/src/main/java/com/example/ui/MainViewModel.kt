@@ -550,7 +550,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     existing.qualities + newVideo.qualities
                 }
 
-                // Deduplicate by URL preferring entries with exact/known size & height
+                // Deduplicate by URL preferring entries with audio track, exact size & known height
                 val deduped = combinedRaw
                     .filterNot { !bypassAdFilter && MediaSniffer.isAdOrPreviewUrl(it.url) }
                     // Strictly remove KB-sized and tiny (< 1.5 MB) auto-sniffed ad streams
@@ -559,7 +559,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     .values
                     .map { dupes ->
                         dupes.maxByOrNull { q ->
-                            (if (q.isExactSize) 10 else 0) +
+                            (if (!q.audioUrl.isNullOrBlank()) 25 else 0) +
+                                (if (q.isExactSize) 10 else 0) +
                                 (if ((q.sizeBytes ?: 0L) > 0L) 5 else 0) +
                                 (if (q.height > 0) 3 else 0)
                         } ?: dupes.first()
@@ -588,9 +589,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     true
                 }.ifEmpty { deduped }
 
-                val sortedQualities = filteredMain.sortedByDescending { q ->
-                    q.height.toLong() * 100_000_000L + (q.sizeBytes ?: q.bitrateBps)
-                }
+                // Clean out generic "HLS"/"اصلی"/"Auto" labels & deduplicate by resolution
+                val sortedQualities = FormatUtils.cleanDisplayQualities(filteredMain)
 
                 if (existing == null) {
                     byGroupKey[key] = newVideo.copy(qualities = sortedQualities)
@@ -642,7 +642,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (result == null) {
             emitMessage(s().msgWifiRequired)
         } else {
-            emitMessage(s().msgDownloadStarted(quality.label))
+            emitMessage(s().msgDownloadStarted(FormatUtils.displayQualityLabel(quality)))
         }
     }
 

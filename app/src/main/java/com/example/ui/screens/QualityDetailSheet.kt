@@ -89,9 +89,7 @@ fun QualityDetailSheet(
 
     val cleanedVideos = remember(detectedVideos) {
         detectedVideos.mapNotNull { v ->
-            val valid = v.qualities.filterNot { q ->
-                q.sizeBytes != null && q.sizeBytes in 1L..1_499_999L
-            }
+            val valid = FormatUtils.cleanDisplayQualities(v.qualities)
             if (valid.isEmpty()) null else v.copy(qualities = valid)
         }
     }
@@ -263,8 +261,9 @@ fun QualityDetailSheet(
                 }
             }
 
-            // Quality Selection Grid (like 1080P / 720P / 480P / 360P / 240P cards!)
-            val gridHeight = if (currentVideo.qualities.size <= 3) 92.dp else 188.dp
+            // Quality Selection Grid (clean deduplicated resolutions only)
+            val gridRows = ((currentVideo.qualities.size + 2) / 3).coerceIn(1, 3)
+            val gridHeight = (gridRows * 84 + (gridRows - 1) * 10 + 8).dp
             LazyVerticalGrid(
                 columns = GridCells.Fixed(3),
                 modifier = Modifier
@@ -333,7 +332,7 @@ fun QualityDetailSheet(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    text = quality.label.substringBefore(" "),
+                                    text = FormatUtils.displayQualityLabel(quality),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = if (isSelected) style.palette.primary else style.textPrimary,
@@ -345,7 +344,7 @@ fun QualityDetailSheet(
                                     text = if (displayBytes != null && displayBytes > 0L) {
                                         FormatUtils.formatBytes(displayBytes, approximate = !quality.isExactSize)
                                     } else {
-                                        quality.format.uppercase()
+                                        if (quality.format.equals("m3u8", true)) "MP4" else quality.format.uppercase()
                                     },
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = JetBrainsMonoFontFamily
@@ -368,7 +367,7 @@ fun QualityDetailSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     GlassChip(
-                        text = strings.copyQualityLink(q.label.substringBefore(" ")),
+                        text = strings.copyQualityLink(FormatUtils.displayQualityLabel(q)),
                         icon = Icons.Rounded.ContentCopy,
                         onClick = { onCopyLink(q.url) },
                         modifier = Modifier.weight(1f)

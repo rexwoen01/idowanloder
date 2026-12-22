@@ -144,7 +144,95 @@ object FormatUtils {
             lower.contains("360") -> "360p" to 360
             lower.contains("240") -> "240p" to 240
             lower.contains("144") -> "144p" to 144
-            else -> "اصل (Auto)" to 0
+            else -> "" to 0
+        }
+    }
+
+    private val genericQualityTokens = setOf(
+        "hls", "hls auto", "hls (کیفیت اصلی)", "hls کیفیت اصلی",
+        "اصل", "اصلی", "اصل (auto)", "اصلی (auto)", "کیفیت اصلی",
+        "auto", "adaptive", "source", "original", "unknown", "og", "ld",
+        "default", "main", "video", "hd", "sd", "fhd", "uhd", "qhd"
+    )
+
+    /**
+     * Returns true when a quality option only carries a generic/stream-type label
+     * such as "HLS", "HLS Auto", "اصل", "اصلی", or "Auto" without a real resolution.
+     */
+    fun isGenericQuality(option: VideoQualityOption): Boolean {
+        val raw = option.label.trim().lowercase(Locale.US)
+        val firstWord = raw.substringBefore(" ").substringBefore("(").trim()
+        val hasResolutionInLabel = Regex("""\b(2160|1440|1080|720|540|480|360|240|144)p?\b""").containsMatchIn(raw)
+        if (hasResolutionInLabel) return false
+        if (option.height > 0 && raw !in genericQualityTokens && firstWord !in genericQualityTokens) {
+            return false
+        }
+        return raw.isBlank() || raw in genericQualityTokens || firstWord in genericQualityTokens
+    }
+
+    /**
+     * Clean, concise label for quality grid tiles and rows (e.g. "1080p", "720p", "480p").
+     * Never returns "HLS" or "اصلی" / "اصل".
+     */
+    fun displayQualityLabel(option: VideoQualityOption): String {
+        if (option.height > 0) return "${option.height}p"
+        val resMatch = Regex("""\b(2160|1440|1080|720|540|480|360|240|144)p?\b""", RegexOption.IGNORE_CASE)
+            .find(option.label)
+        if (resMatch != null) return "${resMatch.groupValues[1]}p"
+        val ext = option.format.uppercase(Locale.US)
+            .takeIf { it.isNotBlank() && it != "M3U8" && it != "MPD" }
+        return ext ?: "MP4"
+    }
+
+    /**
+     * Filters out generic "HLS"/"اصلی"/"Auto" entries whenever real resolution options exist
+     * and strictly deduplicates options by resolution (preferring entries with audio track,
+     * exact size, MP4/direct format, H.264 compatibility, and higher bitrate).
+     */
+    fun cleanDisplayQualities(qualities: List<VideoQualityOption>): List<VideoQualityOption> {
+        if (qualities.isEmpty()) return emptyList()
+        val withoutTiny = qualities.filterNot { q ->
+            q.sizeBytes != null && q.sizeBytes in 1L..1_499_999L
+        }.ifEmpty { qualities }
+
+        val nonGeneric = withoutTiny.filterNot { isGenericQuality(it) }
+        val pool = if (nonGeneric.isNotEmpty()) nonGeneric else withoutTiny
+
+        val deduped = pool
+            .groupBy { q ->
+                when {
+                    q.height > 0 -> "h_${q.height}"
+                    else -> "f_${q.format.lowercase(Locale.US)}_${displayQualityLabel(q)}"
+                }
+            }
+            .values
+            .map { group ->
+                group.maxByOrNull { q ->
+                    var score = 0L
+                    if (!q.audioUrl.isNullOrBlank()) score += 100_000L
+                    if (!q.isHlsPlaylist) score += 40_000L
+                    if (q.isExactSize) score += 20_000L
+                    if (q.codec.contains("264", ignoreCase = true)) score += 10_000L
+                    if ((q.sizeBytes ?: 0L) > 0L) score += 5_000L
+                    score + (q.bitrateBps / 1_000_000L).coerceAtMost(999L)
+                } ?: group.first()
+            }
+            .map { q ->
+                if (isGenericQuality(q) && q.height > 0) {
+                    q.copy(label = "${q.height}p")
+                } else {
+                    q
+                }
+            }
+            .sortedByDescending { q ->
+                q.height.toLong() * 100_000_000L + (q.sizeBytes ?: q.bitrateBps)
+            }
+
+        // If every single candidate was generic (no real heights), keep only the single best one
+        return if (nonGeneric.isEmpty() && deduped.size > 1) {
+            listOf(deduped.first())
+        } else {
+            deduped
         }
     }
 
