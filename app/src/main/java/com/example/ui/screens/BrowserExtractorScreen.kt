@@ -1125,8 +1125,10 @@ fun BrowserExtractorScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .then(if (isDockedBottomBar) Modifier.navigationBarsPadding() else Modifier)
-                            .padding(end = 14.dp, bottom = bottomContentPadding + 10.dp)
+                            .padding(
+                                end = 10.dp,
+                                bottom = if (isDockedBottomBar) 62.dp else bottomContentPadding + 10.dp
+                            )
                     ) {
                         FloatingDownloadFab(
                             count = currentPageQualityCount,

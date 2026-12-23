@@ -426,6 +426,48 @@ fun LiquidGlassBottomBar(
         Color.White.copy(alpha = 0.72f)
     }
 
+    if (docked) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .background(
+                    if (style.isDark) style.bgTop.copy(alpha = 0.96f)
+                    else Color(0xF8F8FAFF)
+                )
+                .navigationBarsPadding()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(0.7.dp)
+                    .background(style.dividerColor)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .widthIn(max = 420.dp)
+                        .fillMaxWidth()
+                        .height(50.dp)
+                ) {
+                    LiquidGlassBottomBarContent(
+                        selectedTab = selectedTab,
+                        selectedIndex = selectedIndex,
+                        tabWidth = maxWidth / navItems.size,
+                        detectedCount = detectedCount,
+                        activeDownloadCount = activeDownloadCount,
+                        onTabSelected = onTabSelected
+                    )
+                }
+            }
+        }
+        return
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -433,7 +475,7 @@ fun LiquidGlassBottomBar(
             .padding(
                 start = 24.dp,
                 end = 24.dp,
-                bottom = if (docked) 6.dp else 8.dp
+                bottom = 8.dp
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -465,6 +507,31 @@ fun LiquidGlassBottomBar(
                         .height(48.dp)
                 ) {
                 val tabWidth = maxWidth / navItems.size
+                LiquidGlassBottomBarContent(
+                    selectedTab = selectedTab,
+                    selectedIndex = selectedIndex,
+                    tabWidth = tabWidth,
+                    detectedCount = detectedCount,
+                    activeDownloadCount = activeDownloadCount,
+                    onTabSelected = onTabSelected
+                )
+            }
+        }
+    }
+    }
+}
+
+@Composable
+private fun LiquidGlassBottomBarContent(
+    selectedTab: AppTab,
+    selectedIndex: Int,
+    tabWidth: Dp,
+    detectedCount: Int,
+    activeDownloadCount: Int,
+    onTabSelected: (AppTab) -> Unit
+) {
+                val style = LocalGlassStyle.current
+                val strings = LocalAppStrings.current
                 val indicatorOffset by animateDpAsState(
                     targetValue = tabWidth * selectedIndex,
                     animationSpec = spring(
@@ -663,10 +730,6 @@ fun LiquidGlassBottomBar(
                         }
                     }
                 }
-            }
-        }
-    }
-    }
 }
 
 /**

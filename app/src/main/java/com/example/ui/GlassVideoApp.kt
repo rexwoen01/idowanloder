@@ -2,9 +2,11 @@ package com.example.ui
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
@@ -101,9 +103,10 @@ fun GlassVideoApp(viewModel: MainViewModel) {
             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 val isExpanded = maxWidth >= 840.dp
                 val isDockedBrowser = !isExpanded && selectedTab == AppTab.BROWSER && isBrowserActive
-                val bottomNavPadding = if (isExpanded) 18.dp else if (isDockedBrowser) 64.dp else 72.dp
+                val bottomNavPadding = if (isExpanded) 18.dp else if (isDockedBrowser) 0.dp else 72.dp
 
-                Row(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                Row(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     if (isExpanded) {
                         LiquidGlassNavRail(
                             selectedTab = selectedTab,
@@ -258,14 +261,27 @@ fun GlassVideoApp(viewModel: MainViewModel) {
                     }
                 }
 
-                // Liquid Glass bottom bar: docked slim bar in active browser, floating pill elsewhere
-                if (!isExpanded) {
+                // In active browser mode, dock the bar strictly BELOW the WebView so fixed
+                // website bottom tab bars remain completely visible and tappable.
+                if (isDockedBrowser) {
                     LiquidGlassBottomBar(
                         selectedTab = selectedTab,
                         onTabSelected = viewModel::selectTab,
                         detectedCount = detectedVideos.size,
                         activeDownloadCount = activeDownloadCount,
-                        docked = isDockedBrowser,
+                        docked = true
+                    )
+                }
+                }
+
+                // Floating Soft Glass pill bottom bar on Home / Downloads / Settings
+                if (!isExpanded && !isDockedBrowser) {
+                    LiquidGlassBottomBar(
+                        selectedTab = selectedTab,
+                        onTabSelected = viewModel::selectTab,
+                        detectedCount = detectedVideos.size,
+                        activeDownloadCount = activeDownloadCount,
+                        docked = false,
                         modifier = Modifier.align(Alignment.BottomCenter)
                     )
                 }
@@ -277,7 +293,7 @@ fun GlassVideoApp(viewModel: MainViewModel) {
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
                         .padding(
-                            bottom = if (isExpanded) 18.dp else if (isDockedBrowser) 74.dp else 80.dp,
+                            bottom = if (isExpanded) 18.dp else if (isDockedBrowser) 66.dp else 80.dp,
                             start = 16.dp,
                             end = 16.dp
                         )

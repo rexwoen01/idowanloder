@@ -1,0 +1,89 @@
+name: Build & Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version_tag:
+        description: "Release tag (e.g. v1.2)"
+        required: true
+        default: "v1.2"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare universal signing keystore and env
+        run: |
+          if [ ! -f debug.keystore ] && [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+          fi
+          if [ ! -f .env ] && [ -f .env.example ]; then
+            cp .env.example .env
+          fi
+          chmod +x gradlew || true
+
+      - name: Build Universal APK
+        run: ./gradlew :app:assembleRelease --no-daemon --stacktrace -no-build-cache no-configuration-cache
+
+      - name: Align & Sign Universal APK (V1 + V2 + V3) and verify ABIs
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ inputs.version_tag }}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          APK_SRC=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          APK_ALIGNED="idowanloder-aligned.apk"
+          APK_DEST="idowanloder-${TAG}-universal.apk"
+
+          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_HOME"/build-tools/* 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BUILD_TOOLS_DIR" ] && [ -f debug.keystore ]; then
+            "$BUILD_TOOLS_DIR/zipalign" -f -P 16 4 "$APK_SRC" "$APK_ALIGNED"
+            "$BUILD_TOOLS_DIR/apksigner" sign \
+              --ks debug.keystore \
+              --ks-pass pass:android \
+              --ks-key-alias androiddebugkey \
+              --key-pass pass:android \
+              --v1-signing-enabled true \
+              --v2-signing-enabled true \
+              --v3-signing-enabled true \
+              --out "$APK_DEST" \
+              "$APK_ALIGNED"
+            "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK_DEST"
+            "$BUILD_TOOLS_DIR/aapt2" dump badging "$APK_DEST" | grep -E 'package:|native-code|sdkVersion|targetSdk' || true
+          else
+            cp "$APK_SRC" "$APK_DEST"
+          fi
+          echo "apk=${APK_DEST}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: idowanloder ${{ steps.meta.outputs.tag }} (Universal)
+          generate_release_notes: true
+          files: ${{ steps.meta.outputs.apk }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
