@@ -34,14 +34,28 @@ jobs:
           cache-disabled: true
 
       - name: Prepare universal signing keystore and env
+        env:
+          DEBUG_KEYSTORE_BASE64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           set -euo pipefail
           if [ ! -f debug.keystore ]; then
             if [ -f debug.keystore.base64 ]; then
+              echo "Decoding debug.keystore from debug.keystore.base64..."
               tr -d '\r\n' < debug.keystore.base64 | base64 -d > debug.keystore
+            elif [ -n "${DEBUG_KEYSTORE_BASE64:-}" ]; then
+              echo "Decoding debug.keystore from DEBUG_KEYSTORE_BASE64 secret..."
+              printf '%s' "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > debug.keystore
             else
-              echo "ERROR: debug.keystore and debug.keystore.base64 are both missing!" >&2
-              exit 1
+              echo "::warning::debug.keystore and debug.keystore.base64 are missing on GitHub; generating a fallback debug.keystore. For consistent update signatures across releases, commit debug.keystore.base64 or set the DEBUG_KEYSTORE_BASE64 secret."
+              keytool -genkeypair -noprompt \
+                -keystore debug.keystore \
+                -storepass android \
+                -alias androiddebugkey \
+                -keypass android \
+                -keyalg RSA \
+                -keysize 2048 \
+                -validity 10000 \
+                -dname "CN=Android Debug,O=Android,C=US"
             fi
           fi
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey >/dev/null
