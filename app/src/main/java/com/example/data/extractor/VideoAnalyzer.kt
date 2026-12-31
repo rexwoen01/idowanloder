@@ -31,14 +31,14 @@ class VideoAnalyzer {
     val httpClient: OkHttpClient = OkHttpClient.Builder()
         .dispatcher(
             okhttp3.Dispatcher().apply {
-                maxRequests = 96
-                maxRequestsPerHost = 24
+                maxRequests = 256
+                maxRequestsPerHost = 64
             }
         )
-        .connectionPool(okhttp3.ConnectionPool(32, 5, TimeUnit.MINUTES))
-        .connectTimeout(18, TimeUnit.SECONDS)
-        .readTimeout(35, TimeUnit.SECONDS)
-        .writeTimeout(35, TimeUnit.SECONDS)
+        .connectionPool(okhttp3.ConnectionPool(64, 5, TimeUnit.MINUTES))
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .followRedirects(true)
         .followSslRedirects(true)
@@ -47,10 +47,8 @@ class VideoAnalyzer {
     val defaultUserAgent =
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
-    private fun cookiesFor(url: String): String? {
-        return runCatching {
-            CookieManager.getInstance().getCookie(url)?.takeIf { it.isNotBlank() }
-        }.getOrNull()
+    private fun cookiesFor(url: String, referer: String? = null): String? {
+        return SessionAndCaptchaGuard.cookiesFor(url, referer)
     }
 
     private fun defaultOriginForHost(host: String): String? = when {
@@ -77,18 +75,20 @@ class VideoAnalyzer {
         referer: String?,
         includeRefererAndOrigin: Boolean = true
     ): Request.Builder {
-        builder.header("User-Agent", defaultUserAgent)
+        val matchedUa = SessionAndCaptchaGuard.userAgentFor(url, referer, defaultUserAgent)
+        builder.header("User-Agent", matchedUa)
         builder.header("Accept", "*/*")
         builder.header("Accept-Language", "en-US,en;q=0.9")
 
         if (includeRefererAndOrigin) {
             val targetHost = FormatUtils.extractHost(url).lowercase(Locale.US)
-            val refererHost = referer?.let { FormatUtils.extractHost(it).lowercase(Locale.US) }.orEmpty()
+            val savedRef = referer?.takeIf { it.isNotBlank() } ?: SessionAndCaptchaGuard.refererFor(url)
+            val refererHost = savedRef?.let { FormatUtils.extractHost(it).lowercase(Locale.US) }.orEmpty()
             val domainOrigin = defaultOriginForHost(targetHost)
 
             val effectiveReferer = when {
-                domainOrigin != null && (referer.isNullOrBlank() || refererHost.contains("twimg.com") || refererHost.contains("cdninstagram.com") || refererHost.contains("fbcdn.net")) -> "$domainOrigin/"
-                !referer.isNullOrBlank() -> referer
+                domainOrigin != null && (savedRef.isNullOrBlank() || refererHost.contains("twimg.com") || refererHost.contains("cdninstagram.com") || refererHost.contains("fbcdn.net")) -> "$domainOrigin/"
+                !savedRef.isNullOrBlank() -> savedRef
                 domainOrigin != null -> "$domainOrigin/"
                 else -> null
             }
@@ -99,7 +99,7 @@ class VideoAnalyzer {
             }
         }
 
-        val cookie = cookiesFor(url) ?: referer?.let { cookiesFor(it) }
+        val cookie = cookiesFor(url, referer)
         if (!cookie.isNullOrBlank()) builder.header("Cookie", cookie)
         return builder
     }
@@ -118,7 +118,8 @@ class VideoAnalyzer {
             extraHeaders.forEach { (k, v) -> header(k, v) }
         }.build()
         val resp1 = httpClient.newCall(req1).execute()
-        if (resp1.isSuccessful || resp1.code == 206 || (resp1.code != 401 && resp1.code != 403)) {
+        val isCfChallenge = resp1.header("cf-mitigated")?.equals("challenge", ignoreCase = true) == true
+        if (resp1.isSuccessful || resp1.code == 206 || isCfChallenge || (resp1.code != 401 && resp1.code != 403)) {
             return resp1
         }
         resp1.close()
@@ -127,6 +128,56 @@ class VideoAnalyzer {
             extraHeaders.forEach { (k, v) -> header(k, v) }
         }.build()
         return httpClient.newCall(req2).execute()
+    }
+
+    /**
+     * Same as [executeGetWithFallback], while keeping the active OkHttp [okhttp3.Call] registered
+     * throughout both header negotiation AND response body streaming so Pause/Cancel aborts
+     * blocking socket reads immediately.
+     */
+    inline fun <T> useGetWithFallbackTracked(
+        url: String,
+        referer: String?,
+        extraHeaders: Map<String, String> = emptyMap(),
+        onCallCreated: (okhttp3.Call) -> Unit,
+        onCallFinished: (okhttp3.Call) -> Unit,
+        block: (okhttp3.Response) -> T
+    ): T {
+        val req1 = Request.Builder().url(url).apply {
+            applySmartHeaders(this, url, referer, includeRefererAndOrigin = true)
+            extraHeaders.forEach { (k, v) -> header(k, v) }
+        }.build()
+        val call1 = httpClient.newCall(req1)
+        onCallCreated(call1)
+        val resp1 = try {
+            call1.execute()
+        } catch (t: Throwable) {
+            onCallFinished(call1)
+            throw t
+        }
+        if (resp1.isSuccessful || resp1.code == 206 || (resp1.code != 401 && resp1.code != 403)) {
+            return try {
+                resp1.use(block)
+            } finally {
+                onCallFinished(call1)
+            }
+        }
+        try {
+            resp1.close()
+        } finally {
+            onCallFinished(call1)
+        }
+        val req2 = Request.Builder().url(url).apply {
+            applySmartHeaders(this, url, referer, includeRefererAndOrigin = false)
+            extraHeaders.forEach { (k, v) -> header(k, v) }
+        }.build()
+        val call2 = httpClient.newCall(req2)
+        onCallCreated(call2)
+        return try {
+            call2.execute().use(block)
+        } finally {
+            onCallFinished(call2)
+        }
     }
 
     /**
@@ -180,15 +231,14 @@ class VideoAnalyzer {
                 )
             }
 
-            // Otherwise treat as a webpage and probe response Content-Type first
-            val req = Request.Builder()
-                .url(url)
-                .header("User-Agent", defaultUserAgent)
-                .header("Accept", "text/html,application/xhtml+xml,video/*,application/vnd.apple.mpegurl,*/*;q=0.8")
-                .apply { if (!referer.isNullOrBlank()) header("Referer", referer) }
-                .build()
-
-            httpClient.newCall(req).execute().use { response ->
+            // Otherwise treat as a webpage and probe response Content-Type first (with cookies + 401/403 fallback)
+            executeGetWithFallback(
+                url = url,
+                referer = referer,
+                extraHeaders = mapOf(
+                    "Accept" to "text/html,application/xhtml+xml,video/*,application/vnd.apple.mpegurl,*/*;q=0.8"
+                )
+            ).use { response ->
                 val contentType = response.header("Content-Type").orEmpty().lowercase(Locale.US)
                 val finalUrl = response.request.url.toString()
                 val finalHost = FormatUtils.extractHost(finalUrl)
@@ -243,7 +293,22 @@ class VideoAnalyzer {
                     return@runCatching emptyList()
                 }
 
-                val html = readBodyBounded(response, 650 * 1024)
+                val html = readBodyBounded(response, 1536 * 1024)
+                val hdrMap = mapOf(
+                    "cf-mitigated" to response.header("cf-mitigated").orEmpty(),
+                    "server" to response.header("server").orEmpty()
+                )
+                if (SessionAndCaptchaGuard.isCaptchaUrl(finalUrl) ||
+                    SessionAndCaptchaGuard.isHttpCaptchaChallenge(
+                        code = response.code,
+                        contentType = contentType,
+                        bodySnippet = html.take(12_000),
+                        headers = hdrMap
+                    )
+                ) {
+                    SessionAndCaptchaGuard.setHostCaptchaPaused(finalUrl, true)
+                    error("این صفحه نیازمند حل دستی کپچا است؛ لطفاً ابتدا در مرورگر آن را حل کنید.")
+                }
                 extractFromHtml(html, finalUrl, fallbackTitle)
             }
         }
@@ -464,12 +529,11 @@ class VideoAnalyzer {
         knownDurationSeconds: Long?,
         hasDrmHint: Boolean
     ): DetectedVideo? = withContext(Dispatchers.IO) {
-        val req = Request.Builder()
-            .url(jsonUrl)
-            .withSessionHeaders(jsonUrl, pageUrl)
-            .header("Accept", "application/json,*/*;q=0.8")
-            .build()
-        val body = httpClient.newCall(req).execute().use { resp ->
+        val body = executeGetWithFallback(
+            url = jsonUrl,
+            referer = pageUrl,
+            extraHeaders = mapOf("Accept" to "application/json,*/*;q=0.8")
+        ).use { resp ->
             if (!resp.isSuccessful) return@withContext null
             readBodyBounded(resp, 512 * 1024)
         }.trim()
@@ -541,32 +605,42 @@ class VideoAnalyzer {
 
     suspend fun probeContentLength(url: String, referer: String? = null): Long? =
         withContext(Dispatchers.IO) {
-            // Try HEAD first
-            runCatching {
-                val headReq = Request.Builder()
-                    .url(url)
-                    .head()
-                    .withSessionHeaders(url, referer)
-                    .build()
-                httpClient.newCall(headReq).execute().use { resp ->
-                    val len = resp.header("Content-Length")?.toLongOrNull()
-                    if (len != null && len > 0L) return@withContext len
+            for (useRef in listOf(true, false)) {
+                // Try HEAD first
+                var needFallback = false
+                runCatching {
+                    val headReq = Request.Builder()
+                        .url(url)
+                        .head()
+                        .apply { applySmartHeaders(this, url, referer, includeRefererAndOrigin = useRef) }
+                        .build()
+                    httpClient.newCall(headReq).execute().use { resp ->
+                        if (resp.code == 401 || resp.code == 403) {
+                            needFallback = true
+                        }
+                        val len = resp.header("Content-Length")?.toLongOrNull()
+                        if (resp.isSuccessful && len != null && len > 0L) return@withContext len
+                    }
                 }
-            }
-            // Fallback: Range bytes=0-0 (many CDNs return Content-Range: bytes 0-0/TOTAL)
-            runCatching {
-                val rangeReq = Request.Builder()
-                    .url(url)
-                    .withSessionHeaders(url, referer)
-                    .header("Range", "bytes=0-0")
-                    .build()
-                httpClient.newCall(rangeReq).execute().use { resp ->
-                    val contentRange = resp.header("Content-Range")
-                    val totalFromRange = contentRange?.substringAfterLast("/")?.trim()?.toLongOrNull()
-                    if (totalFromRange != null && totalFromRange > 0L) return@withContext totalFromRange
-                    val len = resp.header("Content-Length")?.toLongOrNull()
-                    if (len != null && len > 1L) return@withContext len
+                // Fallback: Range bytes=0-0 (many CDNs return Content-Range: bytes 0-0/TOTAL)
+                runCatching {
+                    val rangeReq = Request.Builder()
+                        .url(url)
+                        .apply { applySmartHeaders(this, url, referer, includeRefererAndOrigin = useRef) }
+                        .header("Range", "bytes=0-0")
+                        .build()
+                    httpClient.newCall(rangeReq).execute().use { resp ->
+                        if (resp.code == 401 || resp.code == 403) {
+                            needFallback = true
+                        }
+                        val contentRange = resp.header("Content-Range")
+                        val totalFromRange = contentRange?.substringAfterLast("/")?.trim()?.toLongOrNull()
+                        if (totalFromRange != null && totalFromRange > 0L) return@withContext totalFromRange
+                        val len = resp.header("Content-Length")?.toLongOrNull()
+                        if ((resp.isSuccessful || resp.code == 206) && len != null && len > 1L) return@withContext len
+                    }
                 }
+                if (!needFallback) break
             }
             null
         }
@@ -809,13 +883,14 @@ class VideoAnalyzer {
         ).find(html)?.groupValues?.getOrNull(1)?.let { resolveUrl(pageUrl, it) }
 
         val candidates = linkedSetOf<String>()
+        val normalizedHtml = html.replace("\\/", "/").replace("&amp;", "&")
         val mediaRegex = Pattern.compile(
             """https?://[^"'\s<>\\]+?\.(?:m3u8|mp4|webm|mkv|mov)(?:\?[^"'\s<>\\]*)?""",
             Pattern.CASE_INSENSITIVE
         )
-        val matcher = mediaRegex.matcher(html)
-        while (matcher.find() && candidates.size < 16) {
-            val found = matcher.group()?.replace("\\/", "/")?.replace("&amp;", "&") ?: continue
+        val matcher = mediaRegex.matcher(normalizedHtml)
+        while (matcher.find() && candidates.size < 20) {
+            val found = matcher.group()?.trim() ?: continue
             if (MediaSniffer.isLikelyVideoUrl(found)) {
                 candidates += found
             }
@@ -823,8 +898,8 @@ class VideoAnalyzer {
 
         // Also catch relative src attributes inside <source> or <video>
         val srcRegex = Regex("""<(?:video|source)[^>]+src=["']([^"']+)["']""", RegexOption.IGNORE_CASE)
-        srcRegex.findAll(html).take(10).forEach { match ->
-            val raw = match.groupValues.getOrNull(1) ?: return@forEach
+        srcRegex.findAll(html).take(12).forEach { match ->
+            val raw = match.groupValues.getOrNull(1)?.replace("&amp;", "&") ?: return@forEach
             val resolved = resolveUrl(pageUrl, raw)
             if (MediaSniffer.isLikelyVideoUrl(resolved)) {
                 candidates += resolved
@@ -851,19 +926,23 @@ class VideoAnalyzer {
         }
 
         if (directUrls.isNotEmpty()) {
-            val qualityOpts = directUrls.take(8).map { mediaUrl ->
-                val len = probeContentLength(mediaUrl, pageUrl)
-                val (label, height) = FormatUtils.guessQualityLabelFromUrl(mediaUrl)
-                VideoQualityOption(
-                    label = label,
-                    resolution = resolutionForHeight(height),
-                    height = height,
-                    url = mediaUrl,
-                    format = MediaSniffer.detectExtension(mediaUrl),
-                    bitrateBps = if (height > 0) FormatUtils.referenceBitrateForHeight(height) else 0L,
-                    sizeBytes = len,
-                    isExactSize = len != null && len > 0L
-                )
+            val qualityOpts = coroutineScope {
+                directUrls.take(8).map { mediaUrl ->
+                    async(Dispatchers.IO) {
+                        val len = probeContentLength(mediaUrl, pageUrl)
+                        val (label, height) = FormatUtils.guessQualityLabelFromUrl(mediaUrl)
+                        VideoQualityOption(
+                            label = label,
+                            resolution = resolutionForHeight(height),
+                            height = height,
+                            url = mediaUrl,
+                            format = MediaSniffer.detectExtension(mediaUrl),
+                            bitrateBps = if (height > 0) FormatUtils.referenceBitrateForHeight(height) else 0L,
+                            sizeBytes = len,
+                            isExactSize = len != null && len > 0L
+                        )
+                    }
+                }.awaitAll()
             }.sortedByDescending { it.height }
 
             out += DetectedVideo(

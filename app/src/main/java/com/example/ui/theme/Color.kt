@@ -92,7 +92,31 @@ object GlassPalettes {
         lightBgBottom = Color(0xFFECF0F5)
     )
 
-    val all: List<GlassPalette> = listOf(Sapphire, Aurora, Emerald, Amber, Rose, Silver)
+    val Black = GlassPalette(
+        id = "black",
+        nameFa = "مشکی",
+        primary = Color(0xFFE2E8F0),
+        secondary = Color(0xFF94A3B8),
+        tertiary = Color(0xFF64748B),
+        darkBgTop = Color(0xFF000000),
+        darkBgBottom = Color(0xFF000000),
+        lightBgTop = Color(0xFF000000),
+        lightBgBottom = Color(0xFF000000)
+    )
+
+    val MaterialYou = GlassPalette(
+        id = "material_you",
+        nameFa = "متریال یو",
+        primary = Color(0xFF7FCFFF),
+        secondary = Color(0xFFA8C7FA),
+        tertiary = Color(0xFF6DD58C),
+        darkBgTop = Color(0xFF0F1419),
+        darkBgBottom = Color(0xFF161C24),
+        lightBgTop = Color(0xFFF3F6FC),
+        lightBgBottom = Color(0xFFEBF1FA)
+    )
+
+    val all: List<GlassPalette> = listOf(Sapphire, Aurora, Emerald, Amber, Rose, Silver, Black, MaterialYou)
 
     fun byId(id: String): GlassPalette = all.firstOrNull { it.id == id } ?: Sapphire
 

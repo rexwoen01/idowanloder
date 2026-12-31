@@ -99,6 +99,40 @@ object FormatUtils {
         }
     }
 
+    fun normalizePageKey(url: String): String {
+        val clean = url.trim().substringBefore('#').trimEnd('/')
+        if (clean.isBlank()) return ""
+        return runCatching {
+            val uri = Uri.parse(clean)
+            val host = uri.host?.lowercase(Locale.US)
+                ?.removePrefix("www.")
+                ?.removePrefix("m.")
+                ?.removePrefix("mobile.")
+                .orEmpty()
+            val path = uri.path?.trimEnd('/').orEmpty()
+            val query = uri.encodedQuery?.takeIf { it.isNotBlank() }?.let { "?$it" }.orEmpty()
+            if (host.isNotBlank()) "$host$path$query" else clean.lowercase(Locale.US)
+        }.getOrElse { clean.lowercase(Locale.US) }
+    }
+
+    fun matchesCurrentPage(videoPageUrl: String, activePageUrl: String): Boolean {
+        if (activePageUrl.isBlank()) return false
+        if (videoPageUrl.isBlank()) return true
+        val normActive = normalizePageKey(activePageUrl)
+        val normVideo = normalizePageKey(videoPageUrl)
+        if (normActive == normVideo) return true
+        val hasSpecificQuery = normActive.contains("viewkey=") ||
+            normActive.contains("?v=") ||
+            normActive.contains("&v=") ||
+            normActive.contains("video_id=") ||
+            normActive.contains("?id=") ||
+            normActive.contains("&id=")
+        if (!hasSpecificQuery && normActive.substringBefore('?') == normVideo.substringBefore('?')) {
+            return true
+        }
+        return false
+    }
+
     fun normalizeUserUrl(rawInput: String): String? {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return null
@@ -248,12 +282,26 @@ object FormatUtils {
         }
     }
 
-    fun displayFolderPath(settings: GlassSettings): String {
-        val folder = settings.subfolderName.trim().ifBlank { "idowanloder" }
+    fun displayFolderPath(
+        settings: GlassSettings,
+        fileName: String? = null,
+        mimeType: String? = null
+    ): String {
+        val base = settings.subfolderName.trim().ifBlank { "idowanloder" }
+        val category = if (!fileName.isNullOrBlank() || !mimeType.isNullOrBlank()) {
+            AdmCategory.detect(fileName.orEmpty(), mimeType)
+        } else {
+            AdmCategory.ALL
+        }
+        val folder = AdmCategory.relativeFolder(base, category, settings.autoCategorize)
         return when (settings.saveLocationMode) {
             SaveLocationMode.DOWNLOADS -> "Downloads/$folder"
-            SaveLocationMode.MOVIES -> "Movies/$folder"
-            SaveLocationMode.CUSTOM_SAF -> settings.customFolderName?.let { "$it ($folder)" } ?: "Downloads/$folder"
+            SaveLocationMode.MOVIES -> if (category == AdmCategory.VIDEO || category == AdmCategory.ALL) {
+                "Movies/$folder"
+            } else {
+                "Downloads/$folder"
+            }
+            SaveLocationMode.CUSTOM_SAF -> settings.customFolderName?.let { "$it/$folder" } ?: "Downloads/$folder"
         }
     }
 }

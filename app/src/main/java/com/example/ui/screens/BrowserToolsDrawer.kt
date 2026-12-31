@@ -11,9 +11,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,12 +44,16 @@ import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Radar
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -55,6 +61,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -78,12 +85,14 @@ import com.example.data.local.RecentSiteEntity
 import com.example.data.model.LocalAppStrings
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalGlassStyle
+import com.example.ui.theme.StatusError
 import com.example.ui.theme.StatusWarning
 
 /**
  * Right-side Soft Glass Browser Tools / Quick Settings panel (inspired by modern browser tools menus).
  * Always slides from the physical RIGHT edge of the screen regardless of app RTL/LTR language.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowserToolsSideDrawer(
     visible: Boolean,
@@ -99,6 +108,8 @@ fun BrowserToolsSideDrawer(
     onNewTab: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenRecentSite: (String) -> Unit,
+    onDeleteRecentSite: (RecentSiteEntity) -> Unit = {},
+    onClearRecentSites: () -> Unit = {},
     onToggleDesktopMode: () -> Unit,
     onToggleAdBlocker: () -> Unit,
     onScanVideo: () -> Unit,
@@ -111,9 +122,15 @@ fun BrowserToolsSideDrawer(
     val strings = LocalAppStrings.current
     val innerDirection = strings.lang.layoutDirection
     var showingHistory by remember { mutableStateOf(false) }
+    var historyMenuSite by remember { mutableStateOf<RecentSiteEntity?>(null) }
+    var showClearAllConfirm by remember { mutableStateOf(false) }
 
     LaunchedEffect(visible) {
-        if (!visible) showingHistory = false
+        if (!visible) {
+            showingHistory = false
+            historyMenuSite = null
+            showClearAllConfirm = false
+        }
     }
 
     BackHandler(enabled = visible) {
@@ -305,18 +322,48 @@ fun BrowserToolsSideDrawer(
                                             }
                                         }
                                     } else {
-                                        items(recentSites, key = { it.url }) { site ->
+                                        item(key = "history_clear_header") {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "${strings.recentSitesTitle} (${recentSites.size})",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = style.textSecondary,
+                                                    fontWeight = FontWeight.SemiBold
+                                                )
+                                                IconButton(
+                                                    onClick = { showClearAllConfirm = true },
+                                                    modifier = Modifier.testTag("history_clear_all_btn")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteSweep,
+                                                        contentDescription = strings.clearRecentSites,
+                                                        tint = StatusError,
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        items(recentSites, key = { it.host }) { site ->
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .defaultMinSize(minHeight = 52.dp)
-                                                    .clickable {
-                                                        onDismiss()
-                                                        onOpenRecentSite(site.url)
-                                                    }
-                                                    .padding(horizontal = 18.dp, vertical = 8.dp),
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            onDismiss()
+                                                            onOpenRecentSite(site.url)
+                                                        },
+                                                        onLongClick = { historyMenuSite = site }
+                                                    )
+                                                    .padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Rounded.History,
@@ -344,6 +391,17 @@ fun BrowserToolsSideDrawer(
                                                             overflow = TextOverflow.Ellipsis
                                                         )
                                                     }
+                                                }
+                                                IconButton(
+                                                    onClick = { onDeleteRecentSite(site) },
+                                                    modifier = Modifier.testTag("history_delete_${site.host}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.DeleteOutline,
+                                                        contentDescription = if (strings.lang.name == "FA") "حذف" else "Delete",
+                                                        tint = style.textMuted,
+                                                        modifier = Modifier.size(19.dp)
+                                                    )
                                                 }
                                             }
                                         }
@@ -448,6 +506,189 @@ fun BrowserToolsSideDrawer(
                     }
                 }
             }
+        }
+    }
+
+    val activeHistory = historyMenuSite
+    if (activeHistory != null) {
+        val isFa = strings.lang.name == "FA"
+        CompositionLocalProvider(LocalLayoutDirection provides innerDirection) {
+            AlertDialog(
+                onDismissRequest = { historyMenuSite = null },
+                containerColor = if (style.isDark) Color(0xF0161C26) else Color.White,
+                titleContentColor = style.textPrimary,
+                textContentColor = style.textSecondary,
+                title = {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = activeHistory.title.ifBlank { activeHistory.host },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                            Text(
+                                text = activeHistory.host,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = style.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(style.palette.primary.copy(alpha = 0.12f))
+                                .clickable {
+                                    historyMenuSite = null
+                                    onDismiss()
+                                    onOpenRecentSite(activeHistory.url)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("history_action_open"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.OpenInBrowser,
+                                contentDescription = null,
+                                tint = style.palette.primary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (isFa) "باز کردن سایت" else "Open website",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = style.textPrimary
+                            )
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(StatusError.copy(alpha = 0.12f))
+                                .clickable {
+                                    historyMenuSite = null
+                                    onDeleteRecentSite(activeHistory)
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp)
+                                .testTag("history_action_delete_one"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = StatusError,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = if (isFa) "حذف این مورد از تاریخچه" else "Remove from history",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusError
+                            )
+                        }
+                        HorizontalDivider(color = style.dividerColor, modifier = Modifier.padding(vertical = 2.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .defaultMinSize(minHeight = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable {
+                                    historyMenuSite = null
+                                    showClearAllConfirm = true
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .testTag("history_action_delete_all"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteSweep,
+                                contentDescription = null,
+                                tint = style.textSecondary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = strings.clearRecentSites,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = style.textSecondary
+                            )
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { historyMenuSite = null }) {
+                        Text(if (isFa) "بستن" else "Close", color = style.textSecondary)
+                    }
+                }
+            )
+        }
+    }
+
+    if (showClearAllConfirm) {
+        val isFa = strings.lang.name == "FA"
+        CompositionLocalProvider(LocalLayoutDirection provides innerDirection) {
+            AlertDialog(
+                onDismissRequest = { showClearAllConfirm = false },
+                containerColor = if (style.isDark) Color(0xF0161C26) else Color.White,
+                icon = {
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = StatusError,
+                        modifier = Modifier.size(28.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = strings.clearRecentSites,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = style.textPrimary
+                    )
+                },
+                text = {
+                    Text(
+                        text = if (isFa) "همه سایت‌های اخیر و تاریخچه نمایش‌داده‌شده پاک شوند؟" else "Delete all recent websites from history?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = style.textSecondary
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showClearAllConfirm = false
+                            onClearRecentSites()
+                        },
+                        modifier = Modifier.testTag("history_confirm_clear_all_btn")
+                    ) {
+                        Text(
+                            text = if (isFa) "پاک کردن همه" else "Clear all",
+                            color = StatusError,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showClearAllConfirm = false }) {
+                        Text(if (isFa) "انصراف" else "Cancel", color = style.textSecondary)
+                    }
+                }
+            )
         }
     }
 }

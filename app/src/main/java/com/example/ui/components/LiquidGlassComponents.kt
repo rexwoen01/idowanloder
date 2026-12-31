@@ -39,10 +39,12 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Link
@@ -92,11 +94,27 @@ import kotlin.math.sin
 @Composable
 fun LiquidGlassBackground(
     modifier: Modifier = Modifier,
+    animated: Boolean = true,
     content: @Composable BoxScope.() -> Unit
 ) {
     val style = LocalGlassStyle.current
+    val bgBrush = remember(style.bgTop, style.bgBottom) {
+        Brush.verticalGradient(colors = listOf(style.bgTop, style.bgBottom))
+    }
+
+    Box(modifier = modifier.fillMaxSize().background(bgBrush)) {
+        if (animated && !style.isPureBlack) {
+            AmbientGlassOrbsCanvas()
+        }
+        content()
+    }
+}
+
+@Composable
+private fun AmbientGlassOrbsCanvas() {
+    val style = LocalGlassStyle.current
     val transition = rememberInfiniteTransition(label = "soft_glass_orbs")
-    val phase by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = (Math.PI * 2.0).toFloat(),
         animationSpec = infiniteRepeatable(
@@ -105,7 +123,7 @@ fun LiquidGlassBackground(
         ),
         label = "orb_phase"
     )
-    val pulse by transition.animateFloat(
+    val pulseState = transition.animateFloat(
         initialValue = 0.92f,
         targetValue = 1.08f,
         animationSpec = infiniteRepeatable(
@@ -115,78 +133,71 @@ fun LiquidGlassBackground(
         label = "orb_pulse"
     )
 
-    Box(modifier = modifier.fillMaxSize()) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawRect(
-                brush = Brush.verticalGradient(
-                    colors = listOf(style.bgTop, style.bgBottom)
-                )
-            )
+    Canvas(modifier = Modifier.fillMaxSize()) {
+        val phase = phaseState.value
+        val pulse = pulseState.value
+        val w = size.width
+        val h = size.height
+        val baseAlpha = (if (style.isDark) 0.19f else 0.25f) * (0.55f + style.glowIntensity * 0.55f)
 
-            val w = size.width
-            val h = size.height
-            val baseAlpha = (if (style.isDark) 0.19f else 0.25f) * (0.55f + style.glowIntensity * 0.55f)
-
-            // Soft diffused orb 1 — primary misty pastel glow
-            val c1 = Offset(
-                x = w * (0.18f + 0.12f * cos(phase)),
-                y = h * (0.14f + 0.06f * sin(phase))
-            )
-            val r1 = (minOf(w, h) * 0.72f) * pulse
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        style.palette.primary.copy(alpha = baseAlpha.coerceIn(0f, 0.36f)),
-                        style.palette.primary.copy(alpha = (baseAlpha * 0.35f).coerceIn(0f, 0.14f)),
-                        Color.Transparent
-                    ),
-                    center = c1,
-                    radius = r1
+        // Soft diffused orb 1 — primary misty pastel glow
+        val c1 = Offset(
+            x = w * (0.18f + 0.12f * cos(phase)),
+            y = h * (0.14f + 0.06f * sin(phase))
+        )
+        val r1 = (minOf(w, h) * 0.72f) * pulse
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    style.palette.primary.copy(alpha = baseAlpha.coerceIn(0f, 0.36f)),
+                    style.palette.primary.copy(alpha = (baseAlpha * 0.35f).coerceIn(0f, 0.14f)),
+                    Color.Transparent
                 ),
-                radius = r1,
-                center = c1
-            )
+                center = c1,
+                radius = r1
+            ),
+            radius = r1,
+            center = c1
+        )
 
-            // Soft diffused orb 2 — secondary velvety aurora
-            val c2 = Offset(
-                x = w * (0.86f + 0.10f * sin(phase * 0.8f)),
-                y = h * (0.46f + 0.10f * cos(phase * 0.7f))
-            )
-            val r2 = minOf(w, h) * 0.78f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        style.palette.secondary.copy(alpha = (baseAlpha * 0.82f).coerceIn(0f, 0.30f)),
-                        style.palette.secondary.copy(alpha = (baseAlpha * 0.28f).coerceIn(0f, 0.10f)),
-                        Color.Transparent
-                    ),
-                    center = c2,
-                    radius = r2
+        // Soft diffused orb 2 — secondary velvety aurora
+        val c2 = Offset(
+            x = w * (0.86f + 0.10f * sin(phase * 0.8f)),
+            y = h * (0.46f + 0.10f * cos(phase * 0.7f))
+        )
+        val r2 = minOf(w, h) * 0.78f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    style.palette.secondary.copy(alpha = (baseAlpha * 0.82f).coerceIn(0f, 0.30f)),
+                    style.palette.secondary.copy(alpha = (baseAlpha * 0.28f).coerceIn(0f, 0.10f)),
+                    Color.Transparent
                 ),
-                radius = r2,
-                center = c2
-            )
+                center = c2,
+                radius = r2
+            ),
+            radius = r2,
+            center = c2
+        )
 
-            // Soft diffused orb 3 — tertiary bottom veil
-            val c3 = Offset(
-                x = w * (0.34f + 0.14f * cos(phase + 2.0f)),
-                y = h * (0.88f + 0.05f * sin(phase + 1.3f))
-            )
-            val r3 = minOf(w, h) * 0.68f
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        style.palette.tertiary.copy(alpha = (baseAlpha * 0.68f).coerceIn(0f, 0.26f)),
-                        Color.Transparent
-                    ),
-                    center = c3,
-                    radius = r3
+        // Soft diffused orb 3 — tertiary bottom veil
+        val c3 = Offset(
+            x = w * (0.34f + 0.14f * cos(phase + 2.0f)),
+            y = h * (0.88f + 0.05f * sin(phase + 1.3f))
+        )
+        val r3 = minOf(w, h) * 0.68f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    style.palette.tertiary.copy(alpha = (baseAlpha * 0.68f).coerceIn(0f, 0.26f)),
+                    Color.Transparent
                 ),
-                radius = r3,
-                center = c3
-            )
-        }
-        content()
+                center = c3,
+                radius = r3
+            ),
+            radius = r3,
+            center = c3
+        )
     }
 }
 
@@ -257,11 +268,17 @@ fun LiquidGlassPrimaryButton(
 ) {
     val style = LocalGlassStyle.current
     val shape = RoundedCornerShape(50)
+    val luminance = (0.299f * style.palette.primary.red + 0.587f * style.palette.primary.green + 0.114f * style.palette.primary.blue)
+    val onBtnColor = if (enabled) {
+        if (luminance > 0.68f) Color(0xFF0A0F1A) else Color.White
+    } else {
+        style.textMuted
+    }
     val gradient = if (enabled) {
         Brush.horizontalGradient(
             colors = listOf(
-                style.palette.primary.copy(alpha = 0.92f),
-                style.palette.secondary.copy(alpha = 0.90f)
+                style.palette.primary.copy(alpha = 0.94f),
+                style.palette.secondary.copy(alpha = 0.92f)
             )
         )
     } else {
@@ -286,7 +303,7 @@ fun LiquidGlassPrimaryButton(
             .clickable(
                 enabled = enabled,
                 interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(color = Color.White),
+                indication = ripple(color = onBtnColor),
                 onClick = onClick
             )
             .padding(horizontal = 18.dp, vertical = 12.dp)
@@ -301,14 +318,14 @@ fun LiquidGlassPrimaryButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) Color.White else style.textMuted,
+                    tint = onBtnColor,
                     modifier = Modifier.size(18.dp)
                 )
             }
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) Color.White else style.textMuted,
+                color = onBtnColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -410,6 +427,7 @@ fun LiquidGlassBottomBar(
     onTabSelected: (AppTab) -> Unit,
     detectedCount: Int,
     activeDownloadCount: Int,
+    admActiveCount: Int = 0,
     docked: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -450,7 +468,7 @@ fun LiquidGlassBottomBar(
             ) {
                 BoxWithConstraints(
                     modifier = Modifier
-                        .widthIn(max = 420.dp)
+                        .widthIn(max = 520.dp)
                         .fillMaxWidth()
                         .height(50.dp)
                 ) {
@@ -460,6 +478,7 @@ fun LiquidGlassBottomBar(
                         tabWidth = maxWidth / navItems.size,
                         detectedCount = detectedCount,
                         activeDownloadCount = activeDownloadCount,
+                        admActiveCount = admActiveCount,
                         onTabSelected = onTabSelected
                     )
                 }
@@ -473,15 +492,15 @@ fun LiquidGlassBottomBar(
             .fillMaxWidth()
             .navigationBarsPadding()
             .padding(
-                start = 24.dp,
-                end = 24.dp,
+                start = 12.dp,
+                end = 12.dp,
                 bottom = 8.dp
             ),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier
-                .widthIn(max = 356.dp)
+                .widthIn(max = 430.dp)
                 .fillMaxWidth()
                 .border(
                     width = 1.dp,
@@ -504,7 +523,7 @@ fun LiquidGlassBottomBar(
                 BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(50.dp)
                 ) {
                 val tabWidth = maxWidth / navItems.size
                 LiquidGlassBottomBarContent(
@@ -513,6 +532,7 @@ fun LiquidGlassBottomBar(
                     tabWidth = tabWidth,
                     detectedCount = detectedCount,
                     activeDownloadCount = activeDownloadCount,
+                    admActiveCount = admActiveCount,
                     onTabSelected = onTabSelected
                 )
             }
@@ -528,15 +548,17 @@ private fun LiquidGlassBottomBarContent(
     tabWidth: Dp,
     detectedCount: Int,
     activeDownloadCount: Int,
+    admActiveCount: Int,
     onTabSelected: (AppTab) -> Unit
 ) {
                 val style = LocalGlassStyle.current
                 val strings = LocalAppStrings.current
-                val indicatorOffset by animateDpAsState(
+                val dirSign = if (LocalLayoutDirection.current == LayoutDirection.Rtl) -1f else 1f
+                val indicatorOffsetState = animateDpAsState(
                     targetValue = tabWidth * selectedIndex,
                     animationSpec = spring(
-                        dampingRatio = 0.70f,
-                        stiffness = Spring.StiffnessMediumLow
+                        dampingRatio = 0.82f,
+                        stiffness = Spring.StiffnessMedium
                     ),
                     label = "nav_slide_x"
                 )
@@ -546,14 +568,16 @@ private fun LiquidGlassBottomBarContent(
                         AppTab.DOWNLOADS -> style.palette.secondary
                         AppTab.SETTINGS -> style.palette.tertiary
                     },
-                    animationSpec = tween(durationMillis = 280),
+                    animationSpec = tween(durationMillis = 220),
                     label = "nav_indicator_color"
                 )
 
-                // Sliding translucent Liquid Glass active capsule
+                // Sliding translucent Liquid Glass active capsule (GPU translationX — zero re-layout!)
                 Box(
                     modifier = Modifier
-                        .offset(x = indicatorOffset)
+                        .graphicsLayer {
+                            translationX = indicatorOffsetState.value.toPx() * dirSign
+                        }
                         .width(tabWidth)
                         .fillMaxHeight()
                         .padding(horizontal = 2.dp, vertical = 1.dp)
@@ -622,8 +646,8 @@ private fun LiquidGlassBottomBarContent(
                         val isSelected = selectedTab == item.tab
                         val badgeCount = when (item.tab) {
                             AppTab.BROWSER -> detectedCount
-                            AppTab.DOWNLOADS -> activeDownloadCount
-                            else -> 0
+                            AppTab.DOWNLOADS -> activeDownloadCount + admActiveCount
+                            AppTab.SETTINGS -> 0
                         }
                         val contentColor by animateColorAsState(
                             targetValue = if (isSelected) indicatorGlowColor else style.textSecondary.copy(alpha = 0.88f),
@@ -718,8 +742,8 @@ private fun LiquidGlassBottomBarContent(
                                 Text(
                                     text = tabLabel,
                                     style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        lineHeight = 12.sp
+                                        fontSize = 9.sp,
+                                        lineHeight = 11.sp
                                     ),
                                     color = contentColor,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -741,12 +765,13 @@ fun LiquidGlassNavRail(
     onTabSelected: (AppTab) -> Unit,
     detectedCount: Int,
     activeDownloadCount: Int,
+    admActiveCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val style = LocalGlassStyle.current
     val strings = LocalAppStrings.current
     LiquidGlassCard(
-        modifier = modifier.width(96.dp),
+        modifier = modifier.width(104.dp),
         cornerRadius = 28.dp,
         elevated = true,
         contentPadding = 8.dp
@@ -765,8 +790,8 @@ fun LiquidGlassNavRail(
                 }
                 val badgeCount = when (item.tab) {
                     AppTab.BROWSER -> detectedCount
-                    AppTab.DOWNLOADS -> activeDownloadCount
-                    else -> 0
+                    AppTab.DOWNLOADS -> activeDownloadCount + admActiveCount
+                    AppTab.SETTINGS -> 0
                 }
                 Box(
                     modifier = Modifier

@@ -83,14 +83,17 @@ data class GlassSettings(
     val customFolderUri: String? = null,
     val customFolderName: String? = null,
     val subfolderName: String = "idowanloder",
+    val autoCategorize: Boolean = true,
     val wifiOnly: Boolean = false,
     val autoDetectClipboard: Boolean = true,
     val enableNotifications: Boolean = true,
     val defaultCodec: VideoCodec = VideoCodec.H264,
     val appLanguage: AppLanguage = AppLanguage.FA,
     val hasSelectedLanguage: Boolean = false,
+    val hasCompletedOnboarding: Boolean = false,
     val adBlockerEnabled: Boolean = true,
     val turboDownloadEnabled: Boolean = true,
+    val videoAssistantEnabled: Boolean = false,
     val updateFeedUrl: String = DEFAULT_UPDATE_FEED_URL
 )
 

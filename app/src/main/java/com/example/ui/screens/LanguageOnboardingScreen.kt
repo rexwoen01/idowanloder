@@ -81,6 +81,25 @@ fun LanguageOnboardingScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(20.dp)
                 ) {
+                    // Compact 2-step progress indicator (1: Language, 2: Personalization)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 26.dp, height = 6.dp)
+                                .clip(CircleShape)
+                                .background(style.palette.primary)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(width = 10.dp, height = 6.dp)
+                                .clip(CircleShape)
+                                .background(style.textMuted.copy(alpha = 0.4f))
+                        )
+                    }
+
                     // Luminous orb icon header
                     Box(
                         modifier = Modifier

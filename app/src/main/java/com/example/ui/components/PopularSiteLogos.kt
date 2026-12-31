@@ -1,9 +1,11 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -332,13 +336,16 @@ private fun XLogo() {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecentSiteShortcut(
     site: RecentSiteEntity,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val style = LocalGlassStyle.current
+    val haptics = LocalHapticFeedback.current
     val faviconUrl = "https://www.google.com/s2/favicons?domain=${site.host}&sz=128"
     val cleanLabel = site.title.ifBlank {
         site.host.substringBefore('.').replaceFirstChar { it.uppercase() }
@@ -348,7 +355,15 @@ fun RecentSiteShortcut(
         modifier = modifier
             .width(68.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = if (onLongClick != null) {
+                    {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onLongClick()
+                    }
+                } else null
+            )
             .testTag("recent_site_${site.host}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(7.dp)

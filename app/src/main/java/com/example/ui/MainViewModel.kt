@@ -12,8 +12,10 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
+import com.example.data.download.DownloadEngineHolder
 import com.example.data.download.VideoDownloadEngine
 import com.example.data.extractor.MediaSniffer
+import com.example.data.extractor.SessionAndCaptchaGuard
 import com.example.data.extractor.VideoAnalyzer
 import com.example.data.updater.AppUpdateChecker
 import com.example.data.updater.UpdateCheckResult
@@ -27,6 +29,7 @@ import com.example.data.local.RecentSiteEntity
 import com.example.data.local.SettingsDataStore
 import com.example.data.model.AppLanguage
 import com.example.data.model.AppTab
+import com.example.data.model.DEFAULT_UPDATE_FEED_URL
 import com.example.data.model.DetectedVideo
 import com.example.data.model.DownloadFilter
 import com.example.data.model.DownloadStatus
@@ -81,15 +84,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         database.bookmarkDao(),
         database.recentSiteDao()
     )
-    val videoAnalyzer = VideoAnalyzer()
-    val downloadEngine = VideoDownloadEngine(application, downloadRepository, videoAnalyzer)
+    val videoAnalyzer = DownloadEngineHolder.videoAnalyzer()
+    val downloadEngine = DownloadEngineHolder.videoDownloadEngine(application)
     private val appUpdateChecker = AppUpdateChecker(videoAnalyzer.httpClient)
 
-    private val _settingsLoaded = MutableStateFlow(false)
+    private val _settingsLoaded = MutableStateFlow(settingsDataStore.hasCachedSettings())
     val settingsLoaded: StateFlow<Boolean> = _settingsLoaded.asStateFlow()
 
     val settings: StateFlow<GlassSettings> = settingsDataStore.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), GlassSettings())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, settingsDataStore.readCachedSnapshot())
 
     init {
         viewModelScope.launch {
@@ -195,11 +198,67 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val browserTabLifecycle: SharedFlow<BrowserTabLifecycleEvent> = _browserTabLifecycle.asSharedFlow()
 
     private val seenCapturedUrls = ConcurrentHashMap.newKeySet<String>()
+    private val capturedUrlsByPage = ConcurrentHashMap<String, MutableSet<String>>()
+    private val pageReloadEpochs = ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicLong>()
     private var lastIgnoredClipboardUrl: String? = null
+
+    private fun pageKeyFor(url: String): String =
+        FormatUtils.normalizePageKey(url).ifBlank { url.trim() }
+
+    private fun currentPageEpoch(pageUrl: String): Long =
+        pageReloadEpochs[pageKeyFor(pageUrl)]?.get() ?: 0L
+
+    private fun bumpPageEpoch(pageUrl: String): Long =
+        pageReloadEpochs.computeIfAbsent(pageKeyFor(pageUrl)) { java.util.concurrent.atomic.AtomicLong(0L) }
+            .incrementAndGet()
+
+    /**
+     * Clears previously extracted video links & captured stream dedupe state for [pageUrl]
+     * so reloading or reopening a site never keeps expired CDN links.
+     */
+    fun invalidatePageLinks(pageUrl: String) {
+        val clean = pageUrl.trim()
+        if (clean.isBlank()) return
+        val key = pageKeyFor(clean)
+        bumpPageEpoch(clean)
+
+        val urlsToForget = mutableSetOf<String>()
+        capturedUrlsByPage.remove(key)?.let { urlsToForget.addAll(it) }
+
+        val remaining = _detectedVideos.value.filterNot { video ->
+            val matches = FormatUtils.matchesCurrentPage(video.pageUrl, clean) ||
+                pageKeyFor(video.pageUrl) == key
+            if (matches) {
+                urlsToForget.add(video.primaryUrl)
+                video.qualities.forEach { urlsToForget.add(it.url) }
+            }
+            matches
+        }
+        if (remaining.size != _detectedVideos.value.size) {
+            _detectedVideos.value = remaining
+            if (remaining.none { FormatUtils.matchesCurrentPage(it.pageUrl, _browserUrl.value) }) {
+                _showQualitySheet.value = false
+            }
+        }
+        urlsToForget.forEach { seenCapturedUrls.remove(it) }
+    }
+
+    /** Called whenever a browser tab reloads so fresh video links are extracted cleanly. */
+    fun onPageReloaded(pageUrl: String) {
+        val clean = pageUrl.trim()
+        if (clean.isBlank() || clean == "about:blank") return
+        invalidatePageLinks(clean)
+        if (!clean.startsWith("http://", true) && !clean.startsWith("https://", true)) return
+        if (SessionAndCaptchaGuard.isCaptchaUrl(clean) || SessionAndCaptchaGuard.isHostCaptchaPaused(clean)) {
+            return
+        }
+        if (clean.contains("google.com/search?", ignoreCase = true)) return
+        extractFromUrl(clean, switchToLinksOnSuccess = false)
+    }
 
     private companion object {
         const val MIN_VIDEO_SIZE_BYTES = 1_500_000L // Strictly reject KB-sized / tiny clips (< 1.5 MB)
-        const val MIN_VIDEO_DURATION_SEC = 25L      // Strictly reject short clips (< 25s)
+        const val MIN_VIDEO_DURATION_SEC = 10L      // Reject short ad bumpers (< 10s) while keeping real clips
     }
 
     fun emitBrowserNavCommand(command: BrowserNavCommand) {
@@ -219,8 +278,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _tabFeedback.value = TabFeedbackEvent(type = type, label = label)
     }
 
+    fun showDeleteGraphicFeedback(label: String, cleared: Boolean = false) {
+        triggerTabFeedback(
+            type = if (cleared) TabFeedbackType.CLEARED else TabFeedbackType.DELETED,
+            label = label
+        )
+    }
+
     fun selectTab(tab: AppTab) {
         _selectedTab.value = tab
+    }
+
+    fun openFilesQueue() {
+        _selectedTab.value = AppTab.DOWNLOADS
     }
 
     fun setDownloadFilter(filter: DownloadFilter) {
@@ -302,6 +372,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
 
         if (!isSearch) {
+            // Invalidate any stale links if this page was visited earlier so fresh tokens are extracted
+            invalidatePageLinks(normalized)
             extractFromUrl(normalized, switchToLinksOnSuccess = false)
         }
     }
@@ -368,9 +440,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteRecentSite(host: String, label: String = "") {
+        viewModelScope.launch {
+            browserRepository.deleteRecentSite(host)
+            showDeleteGraphicFeedback(label.ifBlank { host }, cleared = false)
+        }
+    }
+
     fun clearRecentSites() {
         viewModelScope.launch {
             browserRepository.clearRecentSites()
+            showDeleteGraphicFeedback(s().msgRecentCleared, cleared = true)
             emitMessage(s().msgRecentCleared)
         }
     }
@@ -445,11 +525,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val isDirectMedia = MediaSniffer.isHlsUrl(normalized) || MediaSniffer.isLikelyVideoUrl(normalized)
+        val startEpoch = currentPageEpoch(normalized)
         viewModelScope.launch {
             _isAnalyzing.value = true
             beginProbe()
             try {
                 val result = runCatching { videoAnalyzer.analyzeUrl(normalized) }.getOrElse { Result.failure(it) }
+                if (currentPageEpoch(normalized) != startEpoch && !switchToLinksOnSuccess && !isDirectMedia) {
+                    return@launch
+                }
                 result.onSuccess { videos ->
                     if (videos.isNotEmpty()) {
                         mergeDetectedVideos(videos, bypassAdFilter = switchToLinksOnSuccess || isDirectMedia)
@@ -474,7 +558,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onWebStreamCaptured(streamUrl: String, pageUrl: String, pageTitle: String) {
         if (streamUrl.isBlank() || MediaSniffer.isAdOrPreviewUrl(streamUrl)) return
+        if (SessionAndCaptchaGuard.isCaptchaUrl(pageUrl) ||
+            SessionAndCaptchaGuard.isHostCaptchaPaused(pageUrl) ||
+            SessionAndCaptchaGuard.isCaptchaUrl(streamUrl)
+        ) {
+            return
+        }
         if (!seenCapturedUrls.add(streamUrl)) return
+        val pageKey = pageKeyFor(pageUrl)
+        val startEpoch = currentPageEpoch(pageUrl)
+        capturedUrlsByPage.computeIfAbsent(pageKey) { ConcurrentHashMap.newKeySet() }.add(streamUrl)
         viewModelScope.launch {
             beginProbe()
             try {
@@ -485,7 +578,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         pageTitle = pageTitle
                     )
                 }.onSuccess { enriched ->
-                    // Hard KB & short-video guard: reject anything under 1.5 MB or shorter than 25s
+                    if (currentPageEpoch(pageUrl) != startEpoch) return@onSuccess
+                    // Hard KB & short-video guard: reject anything under 1.5 MB or shorter than 10s
                     val dur = enriched.durationSeconds
                     if (dur != null && dur in 1L until MIN_VIDEO_DURATION_SEC) return@onSuccess
                     val validQualities = enriched.qualities.filter { q ->
@@ -496,6 +590,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (validQualities.isEmpty()) return@onSuccess
                     val cleaned = enriched.copy(qualities = validQualities)
                     mergeDetectedVideos(listOf(cleaned))
+                }.onFailure {
+                    // Allow retry on transient network/cookie errors
+                    seenCapturedUrls.remove(streamUrl)
+                    capturedUrlsByPage[pageKey]?.remove(streamUrl)
                 }
             } finally {
                 endProbe()
@@ -504,6 +602,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onDomScanResult(jsonRaw: String, pageUrl: String, showFeedback: Boolean = false) {
+        if (!showFeedback && (SessionAndCaptchaGuard.isCaptchaUrl(pageUrl) || SessionAndCaptchaGuard.isHostCaptchaPaused(pageUrl))) {
+            return
+        }
+        val startEpoch = currentPageEpoch(pageUrl)
         viewModelScope.launch {
             beginProbe()
             if (showFeedback) _isAnalyzing.value = true
@@ -511,6 +613,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val extracted = runCatching {
                     videoAnalyzer.enrichFromDomJson(jsonRaw, pageUrl)
                 }.getOrDefault(emptyList())
+                if (currentPageEpoch(pageUrl) != startEpoch && !showFeedback) return@launch
                 if (extracted.isNotEmpty()) {
                     mergeDetectedVideos(extracted)
                     if (showFeedback) {
@@ -534,7 +637,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _detectedVideos.update { current ->
             val byGroupKey = linkedMapOf<String, DetectedVideo>()
             fun groupKey(v: DetectedVideo): String {
-                return v.pageUrl.trim().trimEnd('/').ifBlank { v.primaryUrl }
+                return FormatUtils.normalizePageKey(v.pageUrl).ifBlank { v.primaryUrl }
             }
 
             current.forEach { v -> byGroupKey[groupKey(v)] = v }
@@ -617,9 +720,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearDetectedVideos() {
+        val hadAny = _detectedVideos.value.isNotEmpty()
         seenCapturedUrls.clear()
+        capturedUrlsByPage.clear()
         _detectedVideos.value = emptyList()
         _showQualitySheet.value = false
+        if (hadAny) {
+            showDeleteGraphicFeedback(s().msgHistoryCleared, cleared = true)
+        }
     }
 
     fun startDownload(
@@ -672,9 +780,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteDownload(entity: DownloadEntity) {
         downloadEngine.cleanupTempFiles(entity.id)
+        downloadEngine.deleteThumbnail(entity.id)
         viewModelScope.launch {
             downloadRepository.deleteById(entity.id)
         }
+        val label = when (settings.value.appLanguage) {
+            com.example.data.model.AppLanguage.FA -> "ویدیو حذف شد"
+            com.example.data.model.AppLanguage.EN -> "Video deleted"
+            com.example.data.model.AppLanguage.RU -> "Видео удалено"
+            com.example.data.model.AppLanguage.TR -> "Video silindi"
+        }
+        showDeleteGraphicFeedback(label, cleared = false)
     }
 
     fun openDownload(entity: DownloadEntity) {
@@ -707,7 +823,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Liquid Glass Settings mutations ----
 
     fun updateThemePreset(id: String) {
-        viewModelScope.launch { settingsDataStore.updateThemePreset(id) }
+        viewModelScope.launch {
+            settingsDataStore.updateThemePreset(id)
+            if (id == "black") {
+                settingsDataStore.updateDarkMode(true)
+            }
+        }
     }
 
     fun updateCustomHue(hue: Float) {
@@ -757,6 +878,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsDataStore.updateSubfolderName(name) }
     }
 
+    fun updateAutoCategorize(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.updateAutoCategorize(enabled) }
+    }
+
     fun updateWifiOnly(enabled: Boolean) {
         viewModelScope.launch { settingsDataStore.updateWifiOnly(enabled) }
     }
@@ -777,6 +902,65 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { settingsDataStore.updateAppLanguage(language, markSelected = true) }
     }
 
+    fun selectOnboardingLanguage(language: AppLanguage) {
+        viewModelScope.launch { settingsDataStore.selectOnboardingLanguage(language) }
+    }
+
+    fun backToLanguageOnboarding() {
+        viewModelScope.launch { settingsDataStore.updateHasSelectedLanguage(false) }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { settingsDataStore.updateHasCompletedOnboarding(true) }
+    }
+
+    fun submitFeedback(message: String, onComplete: (Boolean) -> Unit) {
+        val clean = message.trim()
+        if (clean.isEmpty()) {
+            onComplete(false)
+            return
+        }
+        val lang = settings.value.appLanguage
+        viewModelScope.launch {
+            val result = com.example.data.feedback.FeedbackSender.sendFeedback(
+                context = getApplication(),
+                message = clean,
+                languageCode = lang.code
+            )
+            if (result.isSuccess) {
+                emitMessage(
+                    when (lang) {
+                        AppLanguage.FA -> "پیام شما با موفقیت ارسال شد، سپاس از همراهی شما!"
+                        AppLanguage.EN -> "Your feedback was sent successfully. Thank you!"
+                        AppLanguage.RU -> "Ваше сообщение успешно отправлено. Спасибо!"
+                        AppLanguage.TR -> "Geri bildiriminiz başarıyla gönderildi. Teşekkürler!"
+                    }
+                )
+                onComplete(true)
+            } else {
+                val isServerRejected = result.exceptionOrNull() is com.example.data.feedback.FeedbackSendException.ServerRejected
+                emitMessage(
+                    if (isServerRejected) {
+                        when (lang) {
+                            AppLanguage.FA -> "سرور ارسال پیام فعلاً در دسترس نیست؛ لطفاً کمی بعد دوباره تلاش کنید"
+                            AppLanguage.EN -> "Feedback server is temporarily unavailable. Please try again later."
+                            AppLanguage.RU -> "Сервер обратной связи временно недоступен. Повторите позже."
+                            AppLanguage.TR -> "Geri bildirim sunucusu şu anda kullanılamıyor. Daha sonra tekrar deneyin."
+                        }
+                    } else {
+                        when (lang) {
+                            AppLanguage.FA -> "ارسال پیام انجام نشد؛ لطفاً اتصال اینترنت یا فیلترشکن را بررسی کنید"
+                            AppLanguage.EN -> "Could not send feedback. Please check your internet connection or VPN."
+                            AppLanguage.RU -> "Не удалось отправить сообщение. Проверьте интернет или VPN."
+                            AppLanguage.TR -> "Mesaj gönderilemedi. Lütfen internet bağlantınızı kontrol edin."
+                        }
+                    }
+                )
+                onComplete(false)
+            }
+        }
+    }
+
     fun toggleAdBlocker() {
         val next = !settings.value.adBlockerEnabled
         viewModelScope.launch { settingsDataStore.updateAdBlocker(next) }
@@ -784,6 +968,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateTurboDownload(enabled: Boolean) {
         viewModelScope.launch { settingsDataStore.updateTurboDownload(enabled) }
+    }
+
+    fun updateVideoAssistant(enabled: Boolean) {
+        viewModelScope.launch { settingsDataStore.updateVideoAssistant(enabled) }
     }
 
     fun updateUpdateFeedUrl(url: String) {
@@ -796,19 +984,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun checkForUpdates(overrideFeedUrl: String? = null) {
-        val feedToCheck = (overrideFeedUrl ?: settings.value.updateFeedUrl).trim()
-        if (overrideFeedUrl != null && feedToCheck != settings.value.updateFeedUrl) {
-            viewModelScope.launch { settingsDataStore.updateUpdateFeedUrl(feedToCheck) }
-        }
+    fun checkForUpdates() {
         viewModelScope.launch {
             _updateCheckResult.value = UpdateCheckResult.Checking
-            _updateCheckResult.value = appUpdateChecker.check(
-                rawFeedUrl = feedToCheck,
+            val result = appUpdateChecker.check(
+                rawFeedUrl = DEFAULT_UPDATE_FEED_URL,
                 currentVersionName = BuildConfig.VERSION_NAME,
                 currentVersionCode = BuildConfig.VERSION_CODE
             )
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    _updateCheckResult.value = result
+                }
+                is UpdateCheckResult.UpToDate,
+                UpdateCheckResult.NoSourceConfigured -> {
+                    _updateCheckResult.value = UpdateCheckResult.Idle
+                    emitMessage(s().updateNotAvailableMsg)
+                }
+                is UpdateCheckResult.Error -> {
+                    _updateCheckResult.value = UpdateCheckResult.Idle
+                    if (result.message == "NO_RELEASE_404") {
+                        emitMessage(s().updateNotAvailableMsg)
+                    } else {
+                        emitMessage("${s().updateErrorPrefix}: ${result.message}")
+                    }
+                }
+                UpdateCheckResult.Idle,
+                UpdateCheckResult.Checking -> {
+                    _updateCheckResult.value = UpdateCheckResult.Idle
+                }
+            }
         }
+    }
+
+    fun dismissUpdateDialog() {
+        _updateCheckResult.value = UpdateCheckResult.Idle
     }
 
     fun openUpdateUrl(url: String) {
@@ -836,13 +1046,58 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             }
+            showDeleteGraphicFeedback(s().msgCacheCleared, cleared = true)
             emitMessage(s().msgCacheCleared)
+        }
+    }
+
+    fun pauseAllActiveDownloads() {
+        downloads.value.forEach { entity ->
+            if (entity.status == DownloadStatus.DOWNLOADING.name || entity.status == DownloadStatus.PENDING.name) {
+                downloadEngine.pauseDownload(entity)
+            }
+        }
+    }
+
+    fun resumeAllPausedDownloads() {
+        val currentSettings = settings.value
+        downloads.value.forEach { entity ->
+            if (entity.status == DownloadStatus.PAUSED.name || entity.status == DownloadStatus.FAILED.name) {
+                downloadEngine.resumeDownload(entity, currentSettings)
+            }
+        }
+    }
+
+    fun clearFailedDownloads() {
+        val toRemove = downloads.value.filter {
+            it.status == DownloadStatus.FAILED.name || it.status == DownloadStatus.CANCELLED.name
+        }
+        if (toRemove.isEmpty()) return
+        viewModelScope.launch {
+            toRemove.forEach { entity ->
+                downloadEngine.cleanupTempFiles(entity.id)
+                downloadEngine.deleteThumbnail(entity.id)
+                downloadRepository.deleteById(entity.id)
+            }
+        }
+    }
+
+    fun clearCompletedDownloads() {
+        val toRemove = downloads.value.filter { it.status == DownloadStatus.COMPLETED.name }
+        if (toRemove.isEmpty()) return
+        viewModelScope.launch {
+            toRemove.forEach { entity ->
+                downloadEngine.deleteThumbnail(entity.id)
+                downloadRepository.deleteById(entity.id)
+            }
         }
     }
 
     fun clearDownloadHistory() {
         viewModelScope.launch {
+            downloadEngine.clearAllThumbnails()
             downloadRepository.clearAll()
+            showDeleteGraphicFeedback(s().msgHistoryCleared, cleared = true)
             emitMessage(s().msgHistoryCleared)
         }
     }

@@ -59,7 +59,8 @@ object AdBlocker {
     )
 
     private val allowedMediaIndicators = listOf(
-        ".mp4", ".m3u8", ".mpd", ".webm", ".ts", ".m4s", ".m4v",
+        ".mp4", ".m3u8", ".mpd", ".webm", ".ts", ".m4s", ".m4v", ".mov", ".mkv",
+        "get_media", "mediadefinitions", "/media/mp4",
         "video.twimg.com", "googlevideo.com", "vimeocdn.com", "phncdn.com"
     )
 
